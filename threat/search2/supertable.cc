@@ -1,0 +1,163 @@
+// Rotation abstracted hashed transposition table
+
+#include "threat/search2/supertable.h"
+#include "threat/search2/stat.h"
+#include "pentago/base/symmetry.h"
+#include "threat/search2/trace.h"
+#include "pentago/utility/debug.h"
+#include "pentago/utility/array.h"
+#include "pentago/utility/random.h"
+#include "pentago/utility/log.h"
+#include <cmath>
+#include <cstring>
+namespace pentago {
+
+using std::max;
+using std::pow;
+using std::tie;
+
+static const int hash_bits = 54;
+static const int depth_bits = 10;
+static_assert(hash_bits+depth_bits<=64,"");
+
+// Unfortunately, the alignment of __m128 is 16, so superentry_t would 8 bytes
+// of unused padding if it included a superinfo_t.  memcpy to the rescue!
+struct compact_superinfo_t {
+  uint64_t x[sizeof(superinfo_t)/sizeof(uint64_t)];
+};
+
+struct superentry_t {
+  uint64_t hash : hash_bits;
+  uint64_t depth : depth_bits;
+  compact_superinfo_t info;
+};
+static_assert(sizeof(superentry_t)==72,"");
+
+template<class D,class S> static inline D mcast(const S& src) {
+  static_assert(sizeof(S)==sizeof(D),"");
+  D dst;
+  memcpy(static_cast<void*>(&dst),&src,sizeof(S));
+  return dst;
+}
+
+// The current transposition table
+static int table_bits = 0;
+static Array<superentry_t> table;
+
+void init_supertable(const int bits, const bool verbose) {
+  if (bits<1 || bits>30)
+    THROW(ValueError,"expected 1<=bits<=30, got bits = %d",bits);
+  if (64-bits>hash_bits)
+    THROW(ValueError,"bits = %d is too small, the high order hash bits won't fit",bits);
+  table_bits = bits;
+  if (verbose)
+    slog("initializing supertable: bits = %d, size = %gMB",
+         bits, pow(2.,double(bits-20))*sizeof(superentry_t));
+  table = Array<superentry_t>(1<<bits,uninit);
+  clear_supertable();
+}
+
+void clear_supertable() {
+  memset(static_cast<void*>(table.data()),0,sizeof(superentry_t)*table.size());
+  TRACE(trace_restart());
+}
+
+int supertable_bits() {
+  return table_bits;
+}
+
+template<bool aggressive> superlookup_t super_lookup(int depth, side_t side0, side_t side1) {
+  STAT(total_lookups++);
+  STAT_DETAIL(lookup_detail[depth]++);
+  // Standardize the board
+  superlookup_t data;
+  board_t standard;
+  tie(standard, data.symmetry) = superstandardize(side0, side1);
+  data.hash = hash_board(standard|(uint64_t)aggressive<<aggressive_bit);
+  // Lookup entry
+  const superentry_t& entry = table[data.hash&((1<<table_bits)-1)];
+  if (entry.hash==data.hash>>table_bits) {
+    superinfo_t& info = data.info;
+    info = mcast<superinfo_t>(entry.info);
+    // Prepare to transform: wins(b) = wins(s'(s(b))) = s'(wins(s(b)))
+    const symmetry_t si = data.symmetry.inverse();
+    // If we don't have enough depth, we can only use wins for black or losses for white
+    if (depth>entry.depth) {
+      info.known &= aggressive?info.wins:~info.wins;
+      TRACE(trace_dependency(depth,pack(side0,side1),entry.depth,pack(side0,side1),superinfo_t(info.known,aggressive?info.known:~info.known)));
+      info.known = transform_super(si,info.known); // In this case we get away with only one transform call
+      info.wins = aggressive?info.known:super_t(0);
+    } else {
+      STAT(successful_lookups++);
+      STAT_DETAIL(successful_lookup_detail[depth]++);
+      info.known = transform_super(si,info.known);
+      info.wins  = transform_super(si,info.wins);
+    }
+  } else {
+    // Nothing found
+    data.info = superinfo_t(0);
+  }
+  return data;
+}
+
+template superlookup_t super_lookup<true>(int,side_t,side_t);
+template superlookup_t super_lookup<false>(int,side_t,side_t);
+
+template<bool aggressive> void super_store(int depth, const superlookup_t& data) {
+  GEODE_ASSERT(data.hash);
+  superentry_t& entry = table[data.hash&((1<<table_bits)-1)];
+  if (entry.hash==data.hash>>table_bits || depth>=entry.depth) {
+    superinfo_t info = data.info;
+    superinfo_t existing = mcast<superinfo_t>(entry.info);
+    // Transform: wins(s(b)) = s(wins(b))
+    info.known = transform_super(data.symmetry,info.known);
+    info.wins  = transform_super(data.symmetry,info.wins);
+    // Insert new entry or merge with the existing one
+    if (entry.hash==data.hash>>table_bits) {
+      // Discard low depth information
+      int max_depth = max(depth,(int)entry.depth);
+      if (depth<max_depth) {
+        super_t mask = aggressive?info.wins:~info.wins;
+        info.known &= mask;
+        info.wins &= mask;
+        TRACE(trace_dependency(max_depth,inverse_hash_board(data.hash),depth,inverse_hash_board(data.hash),info));
+        TRACE(trace_check(max_depth,inverse_hash_board(data.hash),info,"super_store.new"));
+      }
+      if (entry.depth<max_depth) {
+        super_t mask = aggressive?existing.wins:~existing.wins;
+        existing.known &= mask;
+        existing.wins &= mask;
+        TRACE(trace_dependency(max_depth,inverse_hash_board(data.hash),entry.depth,inverse_hash_board(data.hash),existing));
+        TRACE(trace_check(max_depth,inverse_hash_board(data.hash),existing,"super_store.existing"));
+      }
+      // Within one search mode, exact information (wins when aggressive, losses otherwise) can never
+      // disagree with itself, so any disagreement is between exact information and depth limited
+      // information of the opposite kind.  Both can be true: a lookup may use entries deeper than
+      // the current search, so exact results can be "polluted" with information beyond their depth
+      // label, and a later search at that depth correctly fails to see them.  Keep the exact value.
+      // (This used to be an assertion, which fired whenever the table was reused across searches
+      // whose depths do not always increase.)
+      const super_t conflict = (info.wins^existing.wins)&info.known&existing.known;
+      if (conflict) {
+        const super_t exact = aggressive ? conflict : super_t(0);
+        info.wins = (info.wins&~conflict)|exact;
+        existing.wins = (existing.wins&~conflict)|exact;
+      }
+      // Merge information
+      entry.depth = max_depth;
+      existing.known |= info.known;
+      existing.wins ^= (existing.wins^info.wins)&info.known;
+    } else /* depth>=entry.depth */ {
+      // Write a new entry
+      entry.hash = data.hash>>table_bits;
+      entry.depth = depth;
+      existing = info;
+    }
+    entry.info = mcast<compact_superinfo_t>(existing);
+  }
+}
+
+template void super_store<true>(int,const superlookup_t&);
+template void super_store<false>(int,const superlookup_t&);
+
+}
