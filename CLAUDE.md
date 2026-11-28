@@ -26,12 +26,17 @@ In Claude remote containers (claude.ai/code), run `bin/sandbox-setup` once first
   builtins with `__has_builtin` and give GCC a fallback (`__builtin_elementwise_popcount` is clang
   19+, `__builtin_reduce_min` has no GCC equivalent). GCC also rejects exported structs with anonymous-namespace members
   (`-Wsubobject-linkage`) and `memset` of non-trivial types (`-Wclass-memaccess`).
-- The runner's CPU has AVX-512 (AVX10.1), so its `-march=native` build is the only one that runs
-  GCC's AVX-512 code generation. GCC 14 and 15 miscompile `if (c) v |= w` loops on vector types
-  there, which `COPTS` works around with `-fno-tree-loop-if-convert` (see `pentago/pentago.bzl`).
+- The runner's CPU varies by job: AMD Zen 3 (AVX2 only), Zen 4 or 5, or Intel Emerald or Granite
+  Rapids (AVX-512), so CI is the only place GCC's AVX-512 code generation runs. GCC 14 and 15
+  miscompile `if (c) v |= w` loops on vector types there, which `COPTS` works around with
+  `-fno-tree-loop-if-convert` (see `pentago/pentago.bzl`).
 - The runner is roughly 5x slower than the dev Mac for single threaded work (tiled_test: 20 s
   locally, 107 s there). Keep a `medium` test under about 60 s locally, or give it its own
   `cc_tests(size = "large")` group.
+- CI test times aren't benchmarks: the CPU differs per run and the test step runs 4 tests on 2 cores,
+  so a test's time can double between runs with no code change (benchmark_test: 8 s, then 16 to 22 s,
+  while taking 4 to 7 s alone). To time x86, build old and new binaries in one job (`--dynamic_mode=off`,
+  so the copied test binaries run) and alternate them; a matrix of several jobs covers several CPUs.
 - A test that runs out its whole budget on CI but finishes quickly here is more likely a hang than
   slowness. Thread startup races in particular never reproduce on this Mac; reproduce them by
   temporarily delaying worker startup (e.g. a `sleep_for` at the top of the worker loop).
