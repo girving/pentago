@@ -301,7 +301,7 @@ struct table3_t {
 
 // Bytes to 16 bit lanes and back.  The lane order is target dependent (AVX2 interleaves within 128 bit
 // halves, as unpack and pack do), but narrow(widen(x)) == x, and lanewise operations commute with both.
-// narrow saturates lanes above 255.
+// narrow saturates like x86's packus: each lane, read as a signed 16 bit number, is clamped to [0, 255].
 struct u16x16_pair { u16x16 lo, hi; };
 
 static inline u16x16_pair widen(const u8x32 x) {
@@ -318,9 +318,11 @@ static inline u8x32 narrow(const u16x16 lo, const u16x16 hi) {
 #if PENTAGO_AVX2
   return (u8x32)_mm256_packus_epi16((__m256i)lo, (__m256i)hi);
 #else
-  const u16x16 m = splat<u16x16>(255);
-  const u8x16 a = __builtin_convertvector(lo < m ? lo : m, u8x16),
-              b = __builtin_convertvector(hi < m ? hi : m, u8x16);
+  const auto clamp = [](const u16x16 x) {
+    const i16x16 y = (i16x16)x, zero = {}, top = splat<i16x16>(255);
+    return __builtin_convertvector(y < zero ? zero : y > top ? top : y, u8x16);
+  };
+  const u8x16 a = clamp(lo), b = clamp(hi);
   return __builtin_shufflevector(a, b, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
                                  16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31);
 #endif

@@ -303,16 +303,18 @@ static inline int simd_check(void (*fail)(const char* what)) {
       }
     check(ok, "widen/narrow");
 
-    // narrow saturates: every 16 bit value in every lane of both halves, placed by the identity's order
+    // narrow saturates like packus: every 16 bit value in every lane of both halves, placed by the
+    // identity's order, read as signed and clamped to [0, 255]
     ok = true;
+    const auto clamp = [](const uint16_t x) { return int16_t(x) < 0 ? 0 : x > 255 ? 255 : x; };
     for (int base = 0; base < 65536; base += 16) {
       u16x16 a;
       for (int i = 0; i < 16; i++) a[i] = uint16_t(base + i);
       const u16x16 b = __builtin_shufflevector(a, a, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0);
       const u8x32 n = narrow(a, b);
       for (int i = 0; i < 16; i++) {
-        ok &= n[order.lo[i] & 31] == (a[i] < 255 ? a[i] : 255);
-        ok &= n[order.hi[i] & 31] == (b[i] < 255 ? b[i] : 255);
+        ok &= n[order.lo[i] & 31] == clamp(a[i]);
+        ok &= n[order.hi[i] & 31] == clamp(b[i]);
       }
     }
     check(ok, "narrow saturation");
