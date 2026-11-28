@@ -167,16 +167,22 @@ METAL_INLINE halfsuper_t rmax_words(const uint64_t a, const uint64_t b) {
 // Same as rmax for super_t, but twice as fast.  Flips parity.
 __attribute__((const)) METAL_INLINE halfsuper_t rmax(const halfsuper_s h) {
 #if PENTAGO_CPP
-  // 16 and 32 bit lane shifts, each masked to the bytes or words a quadrant rotation moves within
+  // 16 and 32 bit lane shifts, each masked to the bytes or words a quadrant rotation moves within.  Each
+  // rotation within bytes selects bits from two shifts by complementary masks (one vpternlog with AVX-512,
+  // or bsl on Neon), and the shifts within 32 bit words pair into rotates (vprold with AVX-512).  With four
+  // separately masked shifts and the 32 bit shifts unpaired, GCC 15's AVX-512 code took 24 vector
+  // instructions per call instead of 19, and a chain of dependent rmax calls ran 15 to 20% slower than
+  // the old SSE code on Intel Emerald and Granite Rapids (on Granite Rapids 3.55 ns, against 2.95 then
+  // and 3.09 now).  AMD, Neon, and wasm are within 3% either way.
   const u16x8 x = (u16x8)h.x;
+  const auto bitselect = [](const uint16_t m, const u16x8 a, const u16x8 b) { return (a & m) | (b & uint16_t(~m)); };
   // First (parity) quadrant
   const u16x8 t0 = (x | x >> 1) & 0x5555,
               y0 = t0 | t0 << 1;
   // Second and third quadrants
-  const u16x8 y1 = ((x << 2) & 0xfcfc) | ((x << 6) & 0xc0c0)
-                 | ((x >> 2) & 0x3f3f) | ((x >> 6) & 0x0303);
+  const u16x8 y1 = bitselect(0xfcfc, x << 2, x >> 6) | bitselect(0x3f3f, x >> 2, x << 6);
   const u32x4 w = (u32x4)h.x;
-  const u32x4 y2 = (w << 8) | (w << 24) | (w >> 8) | (w >> 24);
+  const u32x4 y2 = (w << 8 | w >> 24) | (w << 24 | w >> 8);
   // Fourth quadrant
   const u32x4 y3 = __builtin_shufflevector(w, w, 3, 0, 1, 2) | __builtin_shufflevector(w, w, 1, 2, 3, 0);
   // Assemble
