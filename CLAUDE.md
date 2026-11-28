@@ -21,11 +21,14 @@ In Claude remote containers (claude.ai/code), run `bin/sandbox-setup` once first
 
 ## CI (.github/workflows/build.yml)
 
-- `ubuntu-latest` compiles natively with GCC 13 and builds wasm with apt clang 18, so anything in
-  the wasm source set must compile under both. Guard clang-only builtins with `__has_builtin` and
-  give GCC a fallback (`__builtin_elementwise_popcount` is clang 19+, `__builtin_reduce_min` has no
-  GCC equivalent). GCC also rejects exported structs with anonymous-namespace members
+- `ubuntu-latest` (Ubuntu 26.04 since 2026-11) compiles natively with GCC 15 and builds wasm with
+  apt clang 21, so anything in the wasm source set must compile under both. Guard clang-only
+  builtins with `__has_builtin` and give GCC a fallback (`__builtin_elementwise_popcount` is clang
+  19+, `__builtin_reduce_min` has no GCC equivalent). GCC also rejects exported structs with anonymous-namespace members
   (`-Wsubobject-linkage`) and `memset` of non-trivial types (`-Wclass-memaccess`).
+- The runner's CPU has AVX-512 (AVX10.1), so its `-march=native` build is the only one that runs
+  GCC's AVX-512 code generation. GCC 14 and 15 miscompile `if (c) v |= w` loops on vector types
+  there, which `COPTS` works around with `-fno-tree-loop-if-convert` (see `pentago/pentago.bzl`).
 - The runner is roughly 5x slower than the dev Mac for single threaded work (tiled_test: 20 s
   locally, 107 s there). Keep a `medium` test under about 60 s locally, or give it its own
   `cc_tests(size = "large")` group.
@@ -98,8 +101,11 @@ even if all tests pass.
   on arm64 crashes on `aligned(16)` before `may_alias` in a 128 bit vector typedef, and GCC can't mangle
   `typeof` in a template signature.
 - This Mac is arm64 (Apple M5 Pro), so native builds here take the Neon branches. x86 branches can be
-  compiled here (`/usr/bin/clang++ -target x86_64-apple-macos13 -march=haswell`) but not run (no
-  Rosetta), so CI runs them; estimate x86 speed with Homebrew's `llvm-mca` on that assembly (replace
+  compiled here (`/usr/bin/clang++ -target x86_64-apple-macos13 -march=haswell`) but not run natively
+  (no Rosetta). To run them, use colima's docker: in an arm64 `ubuntu:26.04` container,
+  `g++-x86-64-linux-gnu` (versions 11 to 16 as `g++-N-x86-64-linux-gnu`) cross compiles with `-static`
+  and `qemu-x86_64` (from `qemu-user`) runs AVX2 code. No QEMU emulates AVX-512, so for CI's AVX-512
+  build read the assembly. Estimate x86 speed with Homebrew's `llvm-mca` on that assembly (replace
   `LCPI` constant pool operands with a register first).
 - Don't allocate large intermediate buffers when direct access suffices
 - Merge consecutive `GEODE_ASSERT`s into one (each assert has overhead, so `GEODE_ASSERT(a && b)` is better than two separate calls)
