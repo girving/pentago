@@ -1,5 +1,6 @@
 #include "pentago/data/filter.h"
 #include "pentago/utility/ceil_div.h"
+#include "pentago/utility/range.h"
 #include "gtest/gtest.h"
 namespace pentago {
 namespace {
@@ -23,6 +24,28 @@ TEST(filter, interleave) {
     uninterleave(dst);
     ASSERT_EQ(src, dst);
   }
+}
+
+// interleave_super against its bit layout: bit k of s[0] goes to bit 2k%256 of result k/128, and bit k
+// of s[1] to the bit after it.  Every single input bit, then random inputs, and uninterleave inverts it.
+TEST(filter, interleave_bits) {
+  const auto bit = [](const super_t s, const int r) { return bool(s.v[r >> 6] >> (r & 63) & 1); };
+  const auto check = [&bit](const Vector<super_t,2>& s) {
+    const auto t = interleave_super(s);
+    for (const int k : range(256)) {
+      ASSERT_EQ(bit(t[k / 128], 2*k % 256), bit(s[0], k));
+      ASSERT_EQ(bit(t[k / 128], (2*k + 1) % 256), bit(s[1], k));
+    }
+    const auto u = uninterleave_super(t);
+    ASSERT_TRUE(u[0] == s[0] && u[1] == s[1]);
+  };
+  for (const int k : range(256)) {
+    check(vec(super_t::singleton(uint8_t(k)), super_t(0)));
+    check(vec(super_t(0), super_t::singleton(uint8_t(k))));
+  }
+  Random random(1123);
+  for (const int i __attribute__((unused)) : range(10000))
+    check(vec(random_super(random), random_super(random)));
 }
 
 TEST(filter, compact) {

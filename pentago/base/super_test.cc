@@ -86,6 +86,112 @@ TEST(super, rmax) {
   }
 }
 
+// The four 64 bit words of a super_t, which assertions can print, and bit r read from them directly
+static Vector<uint64_t,4> words(const super_t s) { return vec(uint64_t(s.v[0]), uint64_t(s.v[1]), uint64_t(s.v[2]), uint64_t(s.v[3])); }
+static bool bit(const super_t s, const int r) { return words(s)[r >> 6] >> (r & 63) & 1; }
+
+// Every singleton, every pair of singletons, then random words of several densities
+template<class F> static void for_supers(F&& f) {
+  for (const int i : range(256)) {
+    f(super_t::singleton(uint8_t(i)));
+    for (const int j : range(i))
+      f(super_t::singleton(uint8_t(i)) | super_t::singleton(uint8_t(j)));
+  }
+  Random random(28);
+  for (const int density : range(4))
+    for (const int t __attribute__((unused)) : range(10000)) {
+      uint64_t w[4];
+      for (auto& x : w) {
+        x = random.bits<uint64_t>();
+        for (const int k __attribute__((unused)) : range(density))
+          x &= random.bits<uint64_t>();  // Sparser
+      }
+      f(super_t(w[0], w[1], w[2], w[3]));
+      f(~super_t(w[0], w[1], w[2], w[3]));  // Denser
+    }
+}
+
+// Every operation against the same operation on words
+TEST(super, words) {
+  Random random(1729);
+  PENTAGO_ASSERT_EQ(words(super_t(0)), vec(uint64_t(0), uint64_t(0), uint64_t(0), uint64_t(0)));
+  PENTAGO_ASSERT_EQ(words(super_t::identity()), vec(uint64_t(1), uint64_t(0), uint64_t(0), uint64_t(0)));
+  for (const int r : range(256)) {
+    Vector<uint64_t,4> w;
+    w[r >> 6] = uint64_t(1) << (r & 63);
+    PENTAGO_ASSERT_EQ(words(super_t::singleton(uint8_t(r))), w);
+    PENTAGO_ASSERT_EQ(words(super_t::singleton(r & 3, r >> 2 & 3, r >> 4 & 3, r >> 6)), w);
+    PENTAGO_ASSERT_EQ(first(super_t::singleton(uint8_t(r)) | super_t::singleton(uint8_t(255))), r);
+  }
+  for_supers([&random](const super_t s) {
+    const auto a = words(s);
+    const auto b = vec(random.bits<uint64_t>(), random.bits<uint64_t>(), random.bits<uint64_t>(), random.bits<uint64_t>());
+    const super_t t(b[0], b[1], b[2], b[3]);
+    PENTAGO_ASSERT_EQ(words(t), b);
+    PENTAGO_ASSERT_EQ(words(~s), vec(~a[0], ~a[1], ~a[2], ~a[3]));
+    PENTAGO_ASSERT_EQ(words(s | t), vec(a[0] | b[0], a[1] | b[1], a[2] | b[2], a[3] | b[3]));
+    PENTAGO_ASSERT_EQ(words(s & t), vec(a[0] & b[0], a[1] & b[1], a[2] & b[2], a[3] & b[3]));
+    PENTAGO_ASSERT_EQ(words(s ^ t), vec(a[0] ^ b[0], a[1] ^ b[1], a[2] ^ b[2], a[3] ^ b[3]));
+    auto x = s; x |= t; PENTAGO_ASSERT_EQ(words(x), words(s | t));
+    x = s; x &= t; PENTAGO_ASSERT_EQ(words(x), words(s & t));
+    x = s; x ^= t; PENTAGO_ASSERT_EQ(words(x), words(s ^ t));
+    PENTAGO_ASSERT_EQ(bool(s), (a[0] | a[1] | a[2] | a[3]) != 0);
+    PENTAGO_ASSERT_EQ(s == t, a == b);
+    PENTAGO_ASSERT_EQ(s != s, false);
+    const int n = popcount(a[0]) + popcount(a[1]) + popcount(a[2]) + popcount(a[3]);
+    PENTAGO_ASSERT_EQ(popcount(s), n);
+    PENTAGO_ASSERT_EQ(s.parity(), bool(n & 1));
+    for (const int r : range(256)) {
+      PENTAGO_ASSERT_EQ(s(uint8_t(r)), bit(s, r));
+      PENTAGO_ASSERT_EQ(s(r & 3, r >> 2 & 3, r >> 4 & 3, r >> 6), bit(s, r));
+    }
+  });
+}
+
+// rmax against its definition, read straight from the words, on every singleton and pair of them
+TEST(super, rmax_exhaustive) {
+  int count = 0;
+  for_supers([&count](const super_t s) {
+    const auto rs = rmax(s);
+    for (const int r : range(256)) {
+      const int i[4] = {r & 3, r >> 2 & 3, r >> 4 & 3, r >> 6};
+      bool o = false;
+      for (const int q : range(4))
+        for (const int d : {-1, 1}) {
+          int j[4] = {i[0], i[1], i[2], i[3]};
+          j[q] = (j[q] + d) & 3;
+          o = o || bit(s, j[0] + 4*(j[1] + 4*(j[2] + 4*j[3])));
+        }
+      ASSERT_EQ(bit(rs, r), o);
+    }
+    count++;
+  });
+  slog("rmax matches its definition on %d inputs", count);
+}
+
+// transform_super on every singleton under every symmetry, which determines it completely since it
+// permutes bits, then on random sets under every symmetry, to check it really is that permutation
+TEST(super, transform_exhaustive) {
+  for (const auto s : symmetries) {
+    const symmetry_t sg(s.global, 0), sl(0, s.local);
+    const auto right = sl.inverse() * sg.inverse();
+    super_t image[256];
+    for (const int r : range(256)) {
+      image[r] = super_t::singleton((sg * symmetry_t(0, r) * right).local);
+      PENTAGO_ASSERT_EQ(words(transform_super(s, super_t::singleton(uint8_t(r)))), words(image[r]));
+    }
+    Random random(s.global << 8 | s.local);
+    for (const int t __attribute__((unused)) : range(8)) {
+      const super_t C = random_super(random);
+      super_t correct = 0;
+      for (const int r : range(256))
+        if (bit(C, r))
+          correct |= image[r];
+      PENTAGO_ASSERT_EQ(words(transform_super(s, C)), words(correct));
+    }
+  }
+}
+
 TEST(super, bool) {
   ASSERT_FALSE(super_t(0));
   for (int i0=0;i0<4;i0++) for (int i1=0;i1<4;i1++) for (int i2=0;i2<4;i2++) for (int i3=0;i3<4;i3++) {

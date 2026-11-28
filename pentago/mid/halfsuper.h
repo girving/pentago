@@ -50,16 +50,11 @@ NAMESPACE_PENTAGO
 
 // Periodic with period 128
 // Do not use in performance critical code
-#if PENTAGO_SSE
+#if PENTAGO_CPP
 static inline bool get(const halfsuper_s s, uint8_t r) {
-  return _mm_movemask_epi8(_mm_slli_epi16(s.x,7-(r&7)))>>(r>>3&15)&1;
+  return s.x[r >> 6 & 1] >> (r & 63) & 1;
 }
-#elif PENTAGO_WASM_SIMD
-static inline bool get(const halfsuper_s s, uint8_t r) {
-  const uint64_t w = r&64 ? wasm_u64x2_extract_lane(s.x, 1) : wasm_u64x2_extract_lane(s.x, 0);
-  return (w >> (r&63)) & 1;
-}
-#else
+#else  // Metal
 static inline bool get(const halfsuper_s s, uint8_t r) {
   return ((r&64 ? s.b : s.a) >> (r&63)) & 1;
 }
@@ -73,25 +68,16 @@ struct halfsuper_t {
 
   operator halfsuper_s() const { return s; }
 
-#if PENTAGO_SSE
+#if PENTAGO_CPP
 
   // Zero-only constructor
-  halfsuper_t(METAL_CONSTANT zero*) {
-    s.x = _mm_set1_epi32(0);
-  }
+  halfsuper_t(zero*) : s{u64x2{}} {}
 
-  explicit halfsuper_t(__m128i x)
-    : s{x} {}
+  explicit halfsuper_t(const u64x2 x) : s{x} {}
 
-  halfsuper_t(uint64_t a, uint64_t b) {
-    union { __m128i x; uint64_t y[2]; } u;
-    u.y[0] = a; u.y[1] = b;
-    s.x = u.x;
-  }
+  halfsuper_t(uint64_t a, uint64_t b) : s{u64x2{a, b}} {}
 
-  explicit operator bool() const {
-    return _mm_movemask_epi8(~_mm_cmpeq_epi32(s.x,_mm_setzero_si128()))!=0;
-  }
+  explicit operator bool() const { return any(s.x); }
 
   halfsuper_t operator~() const { return halfsuper_t(~s.x); }
   halfsuper_t operator|(halfsuper_s h) const { return halfsuper_t(s.x|h.x); }
@@ -101,46 +87,7 @@ struct halfsuper_t {
   halfsuper_t operator&=(halfsuper_s h) { s.x &= h.x; return *this; }
   halfsuper_t operator^=(halfsuper_s h) { s.x ^= h.x; return *this; }
 
-  // Do not use in performance critical code
-  static halfsuper_t singleton(uint8_t r) {
-    const bool hi = r>>6&1;
-    const auto chunk = uint64_t(1)<<(r&63);
-    return halfsuper_t(sse_pack(hi?0:chunk,hi?chunk:0));
-  }
-
-#elif PENTAGO_WASM_SIMD
-
-  // Zero-only constructor
-  halfsuper_t(METAL_CONSTANT zero*) {
-    s.x = wasm_i64x2_splat(0);
-  }
-
-  explicit halfsuper_t(v128_t x)
-    : s{x} {}
-
-  halfsuper_t(uint64_t a, uint64_t b) {
-    s.x = wasm_u64x2_make(a, b);
-  }
-
-  explicit operator bool() const {
-    return wasm_v128_any_true(s.x);
-  }
-
-  halfsuper_t operator~() const { return halfsuper_t(wasm_v128_not(s.x)); }
-  halfsuper_t operator|(halfsuper_s h) const { return halfsuper_t(wasm_v128_or(s.x, h.x)); }
-  halfsuper_t operator&(halfsuper_s h) const { return halfsuper_t(wasm_v128_and(s.x, h.x)); }
-  halfsuper_t operator^(halfsuper_s h) const { return halfsuper_t(wasm_v128_xor(s.x, h.x)); }
-  halfsuper_t operator|=(halfsuper_s h) { s.x = wasm_v128_or(s.x, h.x); return *this; }
-  halfsuper_t operator&=(halfsuper_s h) { s.x = wasm_v128_and(s.x, h.x); return *this; }
-  halfsuper_t operator^=(halfsuper_s h) { s.x = wasm_v128_xor(s.x, h.x); return *this; }
-
-  // Do not use in performance critical code
-  static halfsuper_t singleton(uint8_t r) {
-    const auto chunk = uint64_t(1)<<(r&63);
-    return r&64 ? halfsuper_t(0, chunk) : halfsuper_t(chunk, 0);
-  }
-
-#else  // !PENTAGO_SSE && !PENTAGO_WASM_SIMD
+#else  // Metal
 
   // Zero-only constructor
   halfsuper_t(METAL_CONSTANT zero*) : s{0, 0} {}
@@ -159,13 +106,13 @@ struct halfsuper_t {
   halfsuper_t operator&=(halfsuper_s h) { s.a &= h.a; s.b &= h.b; return *this; }
   halfsuper_t operator^=(halfsuper_s h) { s.a ^= h.a; s.b ^= h.b; return *this; }
 
+#endif  // PENTAGO_CPP.  Representation independent functions follow.
+
   // Do not use in performance critical code
   static halfsuper_t singleton(uint8_t r) {
     const auto chunk = uint64_t(1)<<(r&63);
     return r&64 ? halfsuper_t(0, chunk) : halfsuper_t(chunk, 0);
   }
-
-#endif  // PENTAGO_SSE / PENTAGO_WASM_SIMD.  Representation independent functions follow.
 
   bool operator==(halfsuper_t h) const { return    !(*this^h); }
   bool operator!=(halfsuper_t h) const { return bool(*this^h); }
@@ -187,8 +134,8 @@ struct halfsuper_t {
 // Half of super_wins (even or odd)
 halfsuper_t halfsuper_wins(const side_t side, const bool parity) __attribute__((const));
 
-// rmax helper functions
-#if !PENTAGO_SSE && !PENTAGO_WASM_SIMD
+// rmax on two words, which Metal uses.  Also compiled natively, so that tests can check it against the
+// vector version.
 METAL_INLINE uint64_t rmax_rep(const uint8_t x) {
   auto y = x | uint64_t(x) << 8;
   y = y | y << 16;
@@ -211,49 +158,32 @@ METAL_INLINE uint64_t rmax_lo(const uint64_t x) {
                 | (x >> 24 & 0x000000ff000000ff);
   return y0 | y1 | y2;
 }
-#endif  // !PENTAGO_SSE && !PENTAGO_WASM_SIMD
+
+METAL_INLINE halfsuper_t rmax_words(const uint64_t a, const uint64_t b) {
+  const auto y3 = a << 32 | a >> 32 | b << 32 | b >> 32;  // Forth quadrant
+  return halfsuper_t(rmax_lo(a) | y3, rmax_lo(b) | y3);  // Assemble
+}
 
 // Same as rmax for super_t, but twice as fast.  Flips parity.
 __attribute__((const)) METAL_INLINE halfsuper_t rmax(const halfsuper_s h) {
-#if PENTAGO_SSE
-  const __m128i x = h.x;
+#if PENTAGO_CPP
+  // 16 and 32 bit lane shifts, each masked to the bytes or words a quadrant rotation moves within
+  const u16x8 x = (u16x8)h.x;
   // First (parity) quadrant
-  const __m128i t0 = (x|_mm_srli_epi16(x,1))&_mm_set1_epi8(0x55),
-                y0 = t0|_mm_slli_epi16(t0,1);
+  const u16x8 t0 = (x | x >> 1) & 0x5555,
+              y0 = t0 | t0 << 1;
   // Second and third quadrants
-  const __m128i y1 = (_mm_slli_epi16(x,2) & _mm_set1_epi8(0b11111100))
-                   | (_mm_slli_epi16(x,6) & _mm_set1_epi8(0b11000000))
-                   | (_mm_srli_epi16(x,2) & _mm_set1_epi8(0b00111111))
-                   | (_mm_srli_epi16(x,6) & _mm_set1_epi8(0b00000011));
-  const __m128i y2 = _mm_slli_epi32(x,8) | _mm_slli_epi32(x,24)
-                   | _mm_srli_epi32(x,8) | _mm_srli_epi32(x,24);
+  const u16x8 y1 = ((x << 2) & 0xfcfc) | ((x << 6) & 0xc0c0)
+                 | ((x >> 2) & 0x3f3f) | ((x >> 6) & 0x0303);
+  const u32x4 w = (u32x4)h.x;
+  const u32x4 y2 = (w << 8) | (w << 24) | (w >> 8) | (w >> 24);
   // Fourth quadrant
-  const __m128i y3 = _mm_shuffle_epi32(x,LE_MM_SHUFFLE(3,0,1,2))
-                   | _mm_shuffle_epi32(x,LE_MM_SHUFFLE(1,2,3,0));
+  const u32x4 y3 = __builtin_shufflevector(w, w, 3, 0, 1, 2) | __builtin_shufflevector(w, w, 1, 2, 3, 0);
   // Assemble
-  return halfsuper_t(y0|y1|y2|y3);
-#elif PENTAGO_WASM_SIMD
-  // Same steps as the SSE version, using the wasm SIMD equivalents of each intrinsic
-  const v128_t x = h.x;
-  // First (parity) quadrant
-  const v128_t t0 = wasm_v128_and(wasm_v128_or(x, wasm_u16x8_shr(x, 1)), wasm_u8x16_splat(0x55)),
-                y0 = wasm_v128_or(t0, wasm_i16x8_shl(t0, 1));
-  // Second and third quadrants
-  const v128_t y1 = wasm_v128_or(wasm_v128_or(wasm_v128_and(wasm_i16x8_shl(x, 2), wasm_u8x16_splat(0b11111100)),
-                                              wasm_v128_and(wasm_i16x8_shl(x, 6), wasm_u8x16_splat(0b11000000))),
-                                 wasm_v128_or(wasm_v128_and(wasm_u16x8_shr(x, 2), wasm_u8x16_splat(0b00111111)),
-                                              wasm_v128_and(wasm_u16x8_shr(x, 6), wasm_u8x16_splat(0b00000011))));
-  const v128_t y2 = wasm_v128_or(wasm_v128_or(wasm_i32x4_shl(x, 8), wasm_i32x4_shl(x, 24)),
-                                 wasm_v128_or(wasm_u32x4_shr(x, 8), wasm_u32x4_shr(x, 24)));
-  // Fourth quadrant
-  const v128_t y3 = wasm_v128_or(wasm_i32x4_shuffle(x, x, 3, 0, 1, 2), wasm_i32x4_shuffle(x, x, 1, 2, 3, 0));
-  // Assemble
-  return halfsuper_t(wasm_v128_or(wasm_v128_or(y0, y1), wasm_v128_or(y2, y3)));
-#else  // !PENTAGO_SSE && !PENTAGO_WASM_SIMD
-  const auto a = h.a, b = h.b;
-  const auto y3 = a << 32 | a >> 32 | b << 32 | b >> 32;  // Forth quadrant
-  return halfsuper_t(rmax_lo(a) | y3, rmax_lo(b) | y3);  // Assemble
-#endif  // PENTAGO_SSE / PENTAGO_WASM_SIMD
+  return halfsuper_t((u64x2)(y0 | y1) | (u64x2)(y2 | y3));
+#else  // Metal
+  return rmax_words(h.a, h.b);
+#endif  // PENTAGO_CPP
 }
 
 // Convenience operators

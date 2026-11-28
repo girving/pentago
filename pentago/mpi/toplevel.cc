@@ -235,7 +235,7 @@ int toplevel(int argc, char** argv) {
     slog("compress = %d", PENTAGO_MPI_COMPRESS);
     slog("compress outputs = %d", PENTAGO_MPI_COMPRESS_OUTPUTS);
     slog("timing = %d", PENTAGO_TIMING);
-    slog("sse = %d", PENTAGO_SSE);
+    slog("simd = %s", simd_name());
     slog("endian = %s", std::endian::native == std::endian::little ? "little"
                       : std::endian::native == std::endian::big    ? "big"
                                                                    : "unknown");

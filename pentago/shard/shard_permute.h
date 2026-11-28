@@ -24,7 +24,7 @@
 // have chi2≈50-200 (sufficient for ML training with batch sizes >= 64).
 #pragma once
 
-#include "pentago/utility/sse.h"
+#include "pentago/utility/simd.h"
 #include <cstdint>
 namespace pentago {
 
@@ -94,37 +94,30 @@ static inline uint64_t invert_step(uint64_t x, const int op, const int s, const 
   return op == 0 ? invert_rsx(x, s, k) : invert_lsa(x, s, k, mask);
 }
 
-#if PENTAGO_SSE
-// 8 packed uint64 values in two __m256i registers
-struct uint64x8 {
-  __m256i v0, v1;  // [0..3], [4..7]
-};
-
-static inline __m256i simd_rsx(__m256i x, const int s) {
-  return _mm256_xor_si256(x, _mm256_srli_epi64(x, s));
+// The steps on 8 values at once: a u64x8 is two AVX2 registers, whose independent dependency chains the
+// out of order engine overlaps (see shard_bench), or four 128 bit ones.  mask is splatted.
+static inline u64x8 simd_rsx(const u64x8 x, const int s) {
+  return x ^ (x >> s);
 }
-static inline __m256i simd_lsa(__m256i x, const int s, const __m256i mask) {
-  return _mm256_and_si256(_mm256_add_epi64(x, _mm256_slli_epi64(x, s)), mask);
+static inline u64x8 simd_lsa(const u64x8 x, const int s, const u64x8 mask) {
+  return (x + (x << s)) & mask;
 }
-static inline __m256i simd_invert_rsx(__m256i x, const int s, const int k) {
-  for (int s2 = s; s2 < k; s2 *= 2) x = _mm256_xor_si256(x, _mm256_srli_epi64(x, s2));
+static inline u64x8 simd_invert_rsx(u64x8 x, const int s, const int k) {
+  for (int s2 = s; s2 < k; s2 *= 2) x ^= x >> s2;
   return x;
 }
-static inline __m256i simd_invert_lsa(__m256i x, const int s, const int k, const __m256i mask) {
-  x = _mm256_and_si256(_mm256_sub_epi64(x, _mm256_slli_epi64(x, s)), mask);
+static inline u64x8 simd_invert_lsa(u64x8 x, const int s, const int k, const u64x8 mask) {
+  x = (x - (x << s)) & mask;
   for (int s2 = 2 * s; s2 < k; s2 *= 2)
-    x = _mm256_and_si256(_mm256_add_epi64(x, _mm256_slli_epi64(x, s2)), mask);
+    x = (x + (x << s2)) & mask;
   return x;
 }
-static inline __m256i simd_apply(__m256i x, const int op, const int s, const int k,
-                                  const __m256i mask) {
+static inline u64x8 simd_apply(const u64x8 x, const int op, const int s, const int k, const u64x8 mask) {
   return op == 0 ? simd_rsx(x, s) : simd_lsa(x, s, mask);
 }
-static inline __m256i simd_invert(__m256i x, const int op, const int s, const int k,
-                                   const __m256i mask) {
+static inline u64x8 simd_invert(const u64x8 x, const int op, const int s, const int k, const u64x8 mask) {
   return op == 0 ? simd_invert_rsx(x, s, k) : simd_invert_lsa(x, s, k, mask);
 }
-#endif  // PENTAGO_SSE
 
 struct shard_permute_t {
   const uint64_t n;
@@ -187,81 +180,55 @@ struct shard_permute_t {
     return x;
   }
 
-#if PENTAGO_SSE
-  uint64x8 forward8(const uint64x8 x) const {
-    const __m256i maskv = _mm256_set1_epi64x(mask);
-    const __m256i pow2k_m1 = _mm256_set1_epi64x(pow2k - 1);
-    const __m256i offset_v = _mm256_set1_epi64x(offset);
-    const __m256i offset_m1 = _mm256_set1_epi64x(offset - 1);
-    __m256i v0 = x.v0, v1 = x.v1;
+  // forward and inverse on 8 values.  Windows are chosen by signed compares, as AVX2 has them, which
+  // agree with unsigned ones since values are below 2^63.
+  u64x8 forward8(u64x8 v) const {
+    const u64x8 maskv = splat<u64x8>(mask);
+    const i64x8 pow2k_m1 = splat<i64x8>(pow2k - 1);
+    const u64x8 offset_v = splat<u64x8>(offset);
+    const i64x8 offset_m1 = splat<i64x8>(offset - 1);
 
     #pragma GCC unroll 4
     for (int i = 0; i < PERM_STEPS; i += 2) {
       if (step_window[i] == 0) {
         // L batch: apply 2 ops, blend for x < pow2k
-        __m256i y0 = simd_apply(v0, step_op[i], shifts[i], k, maskv);
-        y0 = simd_apply(y0, step_op[i + 1], shifts[i + 1], k, maskv);
-        __m256i y1 = simd_apply(v1, step_op[i], shifts[i], k, maskv);
-        y1 = simd_apply(y1, step_op[i + 1], shifts[i + 1], k, maskv);
-        const __m256i gt0 = _mm256_cmpgt_epi64(v0, pow2k_m1);
-        const __m256i gt1 = _mm256_cmpgt_epi64(v1, pow2k_m1);
-        v0 = _mm256_blendv_epi8(y0, v0, gt0);
-        v1 = _mm256_blendv_epi8(y1, v1, gt1);
+        u64x8 y = simd_apply(v, step_op[i], shifts[i], k, maskv);
+        y = simd_apply(y, step_op[i + 1], shifts[i + 1], k, maskv);
+        v = (i64x8)v > pow2k_m1 ? v : y;
       } else {
         // H batch: sub offset, apply 2 ops, add offset, blend for x >= offset
-        const __m256i ge0 = _mm256_cmpgt_epi64(v0, offset_m1);
-        const __m256i ge1 = _mm256_cmpgt_epi64(v1, offset_m1);
-        __m256i t0 = _mm256_sub_epi64(v0, offset_v);
-        __m256i t1 = _mm256_sub_epi64(v1, offset_v);
-        t0 = simd_apply(t0, step_op[i], shifts[i], k, maskv);
-        t0 = simd_apply(t0, step_op[i + 1], shifts[i + 1], k, maskv);
-        t1 = simd_apply(t1, step_op[i], shifts[i], k, maskv);
-        t1 = simd_apply(t1, step_op[i + 1], shifts[i + 1], k, maskv);
-        t0 = _mm256_add_epi64(t0, offset_v);
-        t1 = _mm256_add_epi64(t1, offset_v);
-        v0 = _mm256_blendv_epi8(v0, t0, ge0);
-        v1 = _mm256_blendv_epi8(v1, t1, ge1);
+        const i64x8 ge = (i64x8)v > offset_m1;
+        u64x8 t = v - offset_v;
+        t = simd_apply(t, step_op[i], shifts[i], k, maskv);
+        t = simd_apply(t, step_op[i + 1], shifts[i + 1], k, maskv);
+        v = ge ? t + offset_v : v;
       }
     }
-    return {v0, v1};
+    return v;
   }
 
-  uint64x8 inverse8(const uint64x8 y) const {
-    const __m256i maskv = _mm256_set1_epi64x(mask);
-    const __m256i pow2k_m1 = _mm256_set1_epi64x(pow2k - 1);
-    const __m256i offset_v = _mm256_set1_epi64x(offset);
-    const __m256i offset_m1 = _mm256_set1_epi64x(offset - 1);
-    __m256i v0 = y.v0, v1 = y.v1;
+  u64x8 inverse8(u64x8 v) const {
+    const u64x8 maskv = splat<u64x8>(mask);
+    const i64x8 pow2k_m1 = splat<i64x8>(pow2k - 1);
+    const u64x8 offset_v = splat<u64x8>(offset);
+    const i64x8 offset_m1 = splat<i64x8>(offset - 1);
 
     #pragma GCC unroll 4
     for (int i = PERM_STEPS - 2; i >= 0; i -= 2) {
       if (step_window[i] == 0) {
-        __m256i t0 = simd_invert(v0, step_op[i + 1], shifts[i + 1], k, maskv);
-        t0 = simd_invert(t0, step_op[i], shifts[i], k, maskv);
-        __m256i t1 = simd_invert(v1, step_op[i + 1], shifts[i + 1], k, maskv);
-        t1 = simd_invert(t1, step_op[i], shifts[i], k, maskv);
-        const __m256i gt0 = _mm256_cmpgt_epi64(v0, pow2k_m1);
-        const __m256i gt1 = _mm256_cmpgt_epi64(v1, pow2k_m1);
-        v0 = _mm256_blendv_epi8(t0, v0, gt0);
-        v1 = _mm256_blendv_epi8(t1, v1, gt1);
+        u64x8 t = simd_invert(v, step_op[i + 1], shifts[i + 1], k, maskv);
+        t = simd_invert(t, step_op[i], shifts[i], k, maskv);
+        v = (i64x8)v > pow2k_m1 ? v : t;
       } else {
-        const __m256i ge0 = _mm256_cmpgt_epi64(v0, offset_m1);
-        const __m256i ge1 = _mm256_cmpgt_epi64(v1, offset_m1);
-        __m256i t0 = _mm256_sub_epi64(v0, offset_v);
-        __m256i t1 = _mm256_sub_epi64(v1, offset_v);
-        t0 = simd_invert(t0, step_op[i + 1], shifts[i + 1], k, maskv);
-        t0 = simd_invert(t0, step_op[i], shifts[i], k, maskv);
-        t1 = simd_invert(t1, step_op[i + 1], shifts[i + 1], k, maskv);
-        t1 = simd_invert(t1, step_op[i], shifts[i], k, maskv);
-        t0 = _mm256_add_epi64(t0, offset_v);
-        t1 = _mm256_add_epi64(t1, offset_v);
-        v0 = _mm256_blendv_epi8(v0, t0, ge0);
-        v1 = _mm256_blendv_epi8(v1, t1, ge1);
+        const i64x8 ge = (i64x8)v > offset_m1;
+        u64x8 t = v - offset_v;
+        t = simd_invert(t, step_op[i + 1], shifts[i + 1], k, maskv);
+        t = simd_invert(t, step_op[i], shifts[i], k, maskv);
+        v = ge ? t + offset_v : v;
       }
     }
-    return {v0, v1};
+    return v;
   }
-#endif  // PENTAGO_SSE
 };
 
 }  // namespace pentago

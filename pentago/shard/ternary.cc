@@ -4,7 +4,6 @@
 #include "pentago/utility/ceil_div.h"
 #include "pentago/utility/debug.h"
 #include "pentago/utility/range.h"
-#include "pentago/utility/sse.h"
 #include "pentago/utility/threefry.h"
 #include <algorithm>
 #include <atomic>
@@ -60,53 +59,35 @@ void ternaries_t::atomic_set_from_zero(const uint64_t i, const int v) {
   p->fetch_add(uint8_t(v * pow3[i % 5]), std::memory_order_relaxed);
 }
 
-#if PENTAGO_SSE
-
-static uint64_t hsum_epu16(const __m256i v) {
-  const __m256i s32 = _mm256_madd_epi16(v, _mm256_set1_epi16(1));
-  const __m128i lo = _mm256_castsi256_si128(s32);
-  const __m128i hi = _mm256_extracti128_si256(s32, 1);
-  __m128i s = _mm_add_epi32(lo, hi);
-  s = _mm_add_epi32(s, _mm_shuffle_epi32(s, 0x4e));
-  s = _mm_add_epi32(s, _mm_shuffle_epi32(s, 0xb1));
-  return _mm_cvtsi128_si32(s);
-}
-
-// Count symbols 0 and 1 in packed bytes [data, data+n_bytes) using AVX2.
+// Count symbols 0 and 1 in packed bytes [data, data+n_bytes), 32 bytes at a time.
 // Returns number of bytes processed (multiple of 32).
-static int counts_avx2(const uint8_t* data, const int n_bytes, uint64_t& c0, uint64_t& c1) {
-  const __m256i zero = _mm256_setzero_si256();
-  const __m256i one = _mm256_set1_epi16(1);
+static int counts_simd(const uint8_t* data, const int n_bytes, uint64_t& c0, uint64_t& c1) {
   int i = 0;
   while (i + 32 <= n_bytes) {
-    __m256i acc0 = zero, acc1 = zero;
+    // Each lane gains at most 10 per 32 bytes, so 1000 steps stay below the 2^15 sum_lanes needs
+    u16x16 acc0 = {}, acc1 = {};
     const int chunk_end = min(i + 32 * 1000, n_bytes & ~31);
     for (; i + 32 <= chunk_end; i += 32) {
-      unpack_ternary_avx2(_mm256_loadu_si256((const __m256i*)(data + i)),
-                          [&](const __m256i rlo, const __m256i rhi) {
-        acc0 = _mm256_sub_epi16(acc0, _mm256_cmpeq_epi16(rlo, zero));
-        acc0 = _mm256_sub_epi16(acc0, _mm256_cmpeq_epi16(rhi, zero));
-        acc1 = _mm256_sub_epi16(acc1, _mm256_cmpeq_epi16(rlo, one));
-        acc1 = _mm256_sub_epi16(acc1, _mm256_cmpeq_epi16(rhi, one));
+      unpack_ternary(load<u8x32>(data + i), [&](const u16x16 rlo, const u16x16 rhi) {
+        // Comparisons give -1 where true
+        acc0 -= (u16x16)(rlo == u16x16{}) + (u16x16)(rhi == u16x16{});
+        acc1 -= (u16x16)(rlo == splat<u16x16>(1)) + (u16x16)(rhi == splat<u16x16>(1));
       });
     }
-    c0 += hsum_epu16(acc0);
-    c1 += hsum_epu16(acc1);
+    c0 += sum_lanes(acc0);
+    c1 += sum_lanes(acc1);
   }
   return i;
 }
 
-#endif
-
-Vector<uint64_t,3> ternaries_t::counts() const {
+Vector<uint64_t,3> ternaries_t::counts(const bool simd) const {
   const auto b = bytes();
   const int n_bytes = b.size();
   uint64_t c0 = 0, c1 = 0;
   int i = 0;
 
-#if PENTAGO_SSE
-  i = counts_avx2(b.data(), n_bytes, c0, c1);
-#endif
+  if (simd)
+    i = counts_simd(b.data(), n_bytes, c0, c1);
 
   // Scalar tail
   for (; i < n_bytes; i++) {

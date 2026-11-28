@@ -3,13 +3,14 @@
 // Format (version 2): 8 independent rANS coders with 32-bit state, concatenated.
 // Uses power-of-2 total for division-free decode. 8-bit renormalization.
 // Each stream's bytes are stored reversed (encoder writes LIFO, decoder reads FIFO).
-// AVX2 path processes all 8 lanes in parallel.
+// The SIMD path (utility/simd.h: AVX2, or Neon and other 128 bit targets as register pairs) processes
+// all 8 lanes in parallel, and produces exactly the scalar path's bytes.
 
 #include "pentago/shard/arithmetic.h"
 #include "pentago/utility/debug.h"
 #include "pentago/utility/endian.h"
 #include "pentago/utility/range.h"
-#include "pentago/utility/sse.h"
+#include "pentago/utility/simd.h"
 #include <algorithm>
 #include <cassert>
 #include <cstring>
@@ -34,7 +35,7 @@ struct rans_freq_t {
 
 // Reciprocal for unsigned division by d >= 2, using the Hacker's Delight add-and-shift variant:
 //   n / d == (mulhi(n, magic) + ((n - mulhi(n, magic)) >> 1)) >> shift, for n in [0, 2^31).
-// For d <= 1, returns zeros (handled by fixup in the AVX2 encoder).
+// For d <= 1, returns zeros (handled by fixup in the SIMD encoder).
 static void compute_rcp(const uint32_t d, uint32_t& magic, uint32_t& shift) {
   if (d <= 1) { magic = 0; shift = 0; return; }
   int l = 0;
@@ -119,39 +120,17 @@ static arithmetic_t concat_streams(const Vector<uint64_t,3> counts,
   return {2, counts, stream_lengths, output};
 }
 
-#if PENTAGO_SSE
-
-// High 32 bits of 8x (uint32 * uint32)
-static __m256i mulhi_epu32(const __m256i a, const __m256i b) {
-  const __m256i lo = _mm256_mul_epu32(a, b);
-  const __m256i hi = _mm256_mul_epu32(_mm256_srli_epi64(a, 32), _mm256_srli_epi64(b, 32));
-  return _mm256_or_si256(_mm256_srli_epi64(lo, 32),
-                         _mm256_and_si256(hi, _mm256_set1_epi64x(int64_t(0xffffffff00000000LL))));
-}
-
-// Shuffle a 3-element table by 8 indices (each 0, 1, or 2).
-// table8 = {t[0], t[1], t[2], 0, t[0], t[1], t[2], 0} — duplicated for cross-lane permutevar.
-static __m256i shuffle3(const __m256i table8, const __m256i idx8) {
-  return _mm256_permutevar8x32_epi32(table8, idx8);
-}
-
-// Build a duplicated 3-element table for shuffle3
-static __m256i make_table8(const uint32_t a, const uint32_t b, const uint32_t c) {
-  return _mm256_setr_epi32(a, b, c, 0, a, b, c, 0);
-}
-
-static arithmetic_t arithmetic_encode_avx2(const ternaries_t data, const rans_freq_t& tab,
+static arithmetic_t arithmetic_encode_simd(const ternaries_t data, const rans_freq_t& tab,
                                            const Vector<uint64_t,3> counts) {
   const uint64_t n = data.size;
 
-  // Build per-symbol lookup tables for shuffle
-  const __m256i freq_tab = make_table8(tab.freq[0], tab.freq[1], tab.freq[2]);
-  const __m256i cum_tab = make_table8(tab.cum[0], tab.cum[1], tab.cum[2]);
-  const __m256i rcp_tab = make_table8(tab.rcp[0], tab.rcp[1], tab.rcp[2]);
-  const __m256i shift_tab = make_table8(tab.rcp_shift[0], tab.rcp_shift[1], tab.rcp_shift[2]);
-  const __m256i one8 = _mm256_set1_epi32(1);
+  // Per-symbol lookup tables
+  const table3_t freq_tab(tab.freq[0], tab.freq[1], tab.freq[2]);
+  const table3_t cum_tab(tab.cum[0], tab.cum[1], tab.cum[2]);
+  const table3_t rcp_tab(tab.rcp[0], tab.rcp[1], tab.rcp[2]);
+  const table3_t shift_tab(tab.rcp_shift[0], tab.rcp_shift[1], tab.rcp_shift[2]);
 
-  __m256i state8 = _mm256_set1_epi32(rans_lower);
+  u32x8 state8 = splat<u32x8>(rans_lower);
 
   // Pre-allocate output buffers with cursors starting at the end.
   // Encoder writes backward (LIFO), producing forward-order bytes directly — no reverse needed.
@@ -174,14 +153,14 @@ static arithmetic_t arithmetic_encode_avx2(const ternaries_t data, const rans_fr
 
   // Handle tail (symbols not covered by 160-symbol batches)
   // 160 = 32 bytes * 5 digits = 20 groups of 8 lanes
-  const int64_t batch = 32 * 5;  // 160 symbols per AVX2 unpack
+  const int64_t batch = 32 * 5;  // 160 symbols per 32 byte unpack
   const int64_t full_batches = int64_t(n) / batch * batch;
   {
-    alignas(32) uint32_t st[8];
-    _mm256_store_si256((__m256i*)st, state8);
+    uint32_t st[8];
+    store(st, state8);
     for (int64_t i = int64_t(n) - 1; i >= full_batches; i--)
       rans_put(st[i % lanes], tab, data[i], cursors[i % lanes]);
-    state8 = _mm256_load_si256((const __m256i*)st);
+    state8 = load<u32x8>(st);
   }
 
   // Main loop: unpack 160 symbols at a time, process 20 groups of 8.
@@ -197,61 +176,57 @@ static arithmetic_t arithmetic_encode_avx2(const ternaries_t data, const rans_fr
     }
 
   for (int64_t batch_base = full_batches - batch; batch_base >= 0; batch_base -= batch) {
-    // Unpack 32 bytes into digit_buf via AVX2 divide-by-3
+    // Unpack 32 bytes into digit_buf via SIMD divide-by-3
     int d = 0;
-    unpack_ternary_avx2(
-        _mm256_loadu_si256((const __m256i*)(data.bytes().data() + batch_base / 5)),
-        [&](const __m256i rlo, const __m256i rhi) {
-      _mm256_store_si256((__m256i*)(digit_buf + 32 * d++), _mm256_packus_epi16(rlo, rhi));
+    unpack_ternary(load<u8x32>(data.bytes().data() + batch_base / 5),
+                   [&](const u16x16 rlo, const u16x16 rhi) {
+      store(digit_buf + 32 * d++, narrow(rlo, rhi));
     });
 
     // Process 20 groups of 8 in reverse, gathering symbols from digit_buf
     for (int g = 20 - 1; g >= 0; g--) {
       // Gather 8 symbols from scattered digit positions
       const uint8_t* goff = gather_off[g];
-      const __m256i sym8 = _mm256_setr_epi32(
-          digit_buf[goff[0]], digit_buf[goff[1]], digit_buf[goff[2]], digit_buf[goff[3]],
-          digit_buf[goff[4]], digit_buf[goff[5]], digit_buf[goff[6]], digit_buf[goff[7]]);
+      const u32x8 sym8 = {digit_buf[goff[0]], digit_buf[goff[1]], digit_buf[goff[2]], digit_buf[goff[3]],
+                          digit_buf[goff[4]], digit_buf[goff[5]], digit_buf[goff[6]], digit_buf[goff[7]]};
 
       // Shuffle per-symbol values (xmax = freq << 17, derived instead of looked up)
-      const __m256i freq8 = shuffle3(freq_tab, sym8);
-      const __m256i cum8 = shuffle3(cum_tab, sym8);
-      const __m256i rcp8 = shuffle3(rcp_tab, sym8);
-      const __m256i shift8 = shuffle3(shift_tab, sym8);
-      const __m256i xmax8 = _mm256_slli_epi32(freq8, 17);
+      const u32x8 freq8 = freq_tab(sym8);
+      const u32x8 cum8 = cum_tab(sym8);
+      const u32x8 rcp8 = rcp_tab(sym8);
+      const u32x8 shift8 = shift_tab(sym8);
+      const u32x8 xmax8 = freq8 << 17;
 
-      // Renorm: emit low bytes and shift for lanes where state >= xmax
+      // Renorm: emit low bytes and shift for lanes where state >= xmax.  Signed like AVX2's compare;
+      // states stay below 2^31, so it agrees with the scalar path.
       for (;;) {
-        const __m256i need = _mm256_andnot_si256(
-            _mm256_cmpgt_epi32(xmax8, state8), _mm256_set1_epi32(-1));
-        int mask = _mm256_movemask_epi8(need);
+        const i32x8 need = (i32x8)state8 >= (i32x8)xmax8;
+        int mask = bitmask(need);
         if (!mask) break;
         while (mask) {
-          const int lane = (31 - __builtin_clz(mask)) / 4;
-          const uint32_t val = _mm256_cvtsi256_si32(
-              _mm256_permutevar8x32_epi32(state8, _mm256_set1_epi32(lane)));
-          *--cursors[lane] = val & 0xff;
-          mask &= ~(0xf << (lane * 4));
+          const int l = 31 - __builtin_clz(mask);
+          *--cursors[l] = extract(state8, l) & 0xff;
+          mask &= ~(1 << l);
         }
-        state8 = _mm256_blendv_epi8(state8, _mm256_srli_epi32(state8, 8), need);
+        state8 = need ? state8 >> 8 : state8;
       }
 
       // SIMD encode: q = state / freq via add-and-shift reciprocal
-      const __m256i hi8 = mulhi_epu32(state8, rcp8);
-      const __m256i t8 = _mm256_srli_epi32(_mm256_sub_epi32(state8, hi8), 1);
-      __m256i q8 = _mm256_srlv_epi32(_mm256_add_epi32(hi8, t8), shift8);
+      const u32x8 hi8 = mulhi(state8, rcp8);
+      const u32x8 t8 = (state8 - hi8) >> 1;
+      u32x8 q8 = (hi8 + t8) >> shift8;
       // Fix freq=1 lanes (reciprocal is zero, correct q is state itself)
-      q8 = _mm256_blendv_epi8(q8, state8, _mm256_cmpeq_epi32(freq8, one8));
+      q8 = freq8 == 1 ? state8 : q8;
       // r = state - q * freq; new_state = (q << total_bits) + r + cum
-      const __m256i r8 = _mm256_sub_epi32(state8, _mm256_mullo_epi32(q8, freq8));
-      state8 = _mm256_add_epi32(_mm256_add_epi32(_mm256_slli_epi32(q8, total_bits), r8), cum8);
+      const u32x8 r8 = state8 - q8 * freq8;
+      state8 = (q8 << total_bits) + r8 + cum8;
     }  // groups of 8
   }  // batches of 160
 
   // Flush final state (written backward so MSB lands at lowest address)
   {
-    alignas(32) uint32_t st[8];
-    _mm256_store_si256((__m256i*)st, state8);
+    uint32_t st[8];
+    store(st, state8);
     for (int lane = 0; lane < lanes; lane++)
       for (int j = 0; j < 4; j++)
         *--cursors[lane] = (st[lane] >> (8 * j)) & 0xff;
@@ -260,18 +235,16 @@ static arithmetic_t arithmetic_encode_avx2(const ternaries_t data, const rans_fr
   return finish();
 }
 
-// AVX2 decoder
-static ternaries_t arithmetic_decode_avx2(const rans_freq_t& tab, const uint64_t n,
+static ternaries_t arithmetic_decode_simd(const rans_freq_t& tab, const uint64_t n,
                                           const uint8_t* ptrs[lanes],
                                           const uint8_t* ends[lanes],
                                           uint32_t states[lanes]) {
   ternaries_t result(n);
-  __m256i state8 = _mm256_loadu_si256((const __m256i*)states);
-  const __m256i mask_total = _mm256_set1_epi32(rans_total - 1);
-  const __m256i cum1 = _mm256_set1_epi32(tab.cum[1]);
-  const __m256i cum2 = _mm256_set1_epi32(tab.cum[2]);
-  const __m256i freq_tab = make_table8(tab.freq[0], tab.freq[1], tab.freq[2]);
-  const __m256i cum_tab = make_table8(tab.cum[0], tab.cum[1], tab.cum[2]);
+  u32x8 state8 = load<u32x8>(states);
+  const u32x8 cum1 = splat<u32x8>(tab.cum[1]);
+  const u32x8 cum2 = splat<u32x8>(tab.cum[2]);
+  const table3_t freq_tab(tab.freq[0], tab.freq[1], tab.freq[2]);
+  const table3_t cum_tab(tab.cum[0], tab.cum[1], tab.cum[2]);
 
   // Process 160 symbols at a time (= 32 output bytes = 20 groups of 8 lanes).
   // Scatter each group's symbols directly into digit_bytes[d][b] (d = sym_idx%5, b = sym_idx/5),
@@ -280,8 +253,7 @@ static ternaries_t arithmetic_decode_avx2(const rans_freq_t& tab, const uint64_t
   const uint64_t batch = 160;
   const uint64_t full_batches = n / batch * batch;
   uint64_t i = 0;
-  const __m256i lower8 = _mm256_set1_epi32(rans_lower);
-  const __m256i two8 = _mm256_set1_epi32(2);
+  const u32x8 lower8 = splat<u32x8>(rans_lower);
 
   // Precompute scatter offsets: for group g, lane l → digit_bytes[d][b] at offset d*32+b
   // where d = (g*8+l)%5, b = (g*8+l)/5
@@ -296,59 +268,50 @@ static ternaries_t arithmetic_decode_avx2(const rans_freq_t& tab, const uint64_t
     alignas(32) uint8_t digit_bytes[5][32];
 
     for (int g = 0; g < 20; g++) {
-      // Slot and symbol lookup
-      const __m256i slot8 = _mm256_and_si256(state8, mask_total);
-      const __m256i sym8 = _mm256_add_epi32(two8,
-                            _mm256_add_epi32(_mm256_cmpgt_epi32(cum1, slot8),
-                                             _mm256_cmpgt_epi32(cum2, slot8)));
+      // Slot and symbol lookup: comparisons give -1 where true
+      const u32x8 slot8 = state8 & (rans_total - 1);
+      const u32x8 sym8 = 2 + (u32x8)((i32x8)cum1 > (i32x8)slot8) + (u32x8)((i32x8)cum2 > (i32x8)slot8);
 
       // Shuffle freq and cum per lane
-      const __m256i freq8 = _mm256_permutevar8x32_epi32(freq_tab, sym8);
-      const __m256i gcum8 = _mm256_permutevar8x32_epi32(cum_tab, sym8);
+      const u32x8 freq8 = freq_tab(sym8);
+      const u32x8 gcum8 = cum_tab(sym8);
 
       // Decode state update
-      state8 = _mm256_add_epi32(_mm256_sub_epi32(
-                   _mm256_mullo_epi32(freq8, _mm256_srli_epi32(state8, total_bits)), gcum8), slot8);
+      state8 = freq8 * (state8 >> total_bits) - gcum8 + slot8;
 
       // Pack symbols to uint8 and scatter into digit_bytes
-      const __m128i lo = _mm256_castsi256_si128(sym8);
-      const __m128i hi = _mm256_extracti128_si256(sym8, 1);
-      const __m128i packed16 = _mm_packs_epi32(lo, hi);
-      alignas(16) uint8_t sym_bytes[16];
-      _mm_store_si128((__m128i*)sym_bytes, _mm_packus_epi16(packed16, packed16));
+      const u8x8 sym_bytes = narrow8(sym8);
       uint8_t* db = (uint8_t*)digit_bytes;
       for (int l = 0; l < lanes; l++)
         db[scatter_off[g][l]] = sym_bytes[l];
 
       // Renorm: spill to scalar, do tight per-lane byte reads, reload
-      const int mask = _mm256_movemask_epi8(_mm256_cmpgt_epi32(lower8, state8));
+      const int mask = bitmask((i32x8)lower8 > (i32x8)state8);
       if (mask) {
-        alignas(32) uint32_t st[8];
-        _mm256_store_si256((__m256i*)st, state8);
+        uint32_t st[8];
+        store(st, state8);
         int m = mask;
         while (m) {
-          const int lane = __builtin_ctz(m) / 4;
+          const int lane = __builtin_ctz(m);
           while (st[lane] < rans_lower && ptrs[lane] < ends[lane])
             st[lane] = (st[lane] << 8) | *ptrs[lane]++;
-          m &= ~(0xf << (lane * 4));
+          m &= m - 1;
         }
-        state8 = _mm256_load_si256((const __m256i*)st);
+        state8 = load<u32x8>(st);
       }
     }
 
     // Pack via Horner: acc = digit[4]; for d=3..0: acc = acc*3 + digit[d]
-    __m256i acc = _mm256_load_si256((const __m256i*)digit_bytes[4]);
-    for (int d = 3; d >= 0; d--) {
-      acc = _mm256_add_epi8(acc, _mm256_add_epi8(acc, acc));
-      acc = _mm256_add_epi8(acc, _mm256_load_si256((const __m256i*)digit_bytes[d]));
-    }
-    _mm256_storeu_si256((__m256i*)out, acc);
+    u8x32 acc = load<u8x32>(digit_bytes[4]);
+    for (int d = 3; d >= 0; d--)
+      acc = acc + acc + acc + load<u8x32>(digit_bytes[d]);
+    store(out, acc);
     out += 32;
   }
 
   // Tail: scalar decode remaining symbols
-  alignas(32) uint32_t st[8];
-  _mm256_store_si256((__m256i*)st, state8);
+  uint32_t st[8];
+  store(st, state8);
   ternary_writer_t writer(result);
   writer.ptr = out;
   for (; i < n; i++) {
@@ -359,18 +322,15 @@ static ternaries_t arithmetic_decode_avx2(const rans_freq_t& tab, const uint64_t
   return result;
 }
 
-#endif  // PENTAGO_SSE
-
 }  // namespace
 
-arithmetic_t arithmetic_encode(const ternaries_t data) {
-  const auto counts = data.counts();
+arithmetic_t arithmetic_encode(const ternaries_t data, const bool simd) {
+  const auto counts = data.counts(simd);
   const auto tab = make_freq(counts);
   const uint64_t n = data.size;
 
-#if PENTAGO_SSE
-  return arithmetic_encode_avx2(data, tab, counts);
-#endif
+  if (simd)
+    return arithmetic_encode_simd(data, tab, counts);
 
   // Scalar fallback
   uint32_t states[lanes];
@@ -400,7 +360,7 @@ arithmetic_t arithmetic_encode(const ternaries_t data) {
   return concat_streams(counts, ptrs, lengths);
 }
 
-ternaries_t arithmetic_decode(const arithmetic_t encoded) {
+ternaries_t arithmetic_decode(const arithmetic_t encoded, const bool simd) {
   GEODE_ASSERT(encoded.version == 2);
   const auto tab = make_freq(encoded.counts);
   const uint64_t n = encoded.total();
@@ -432,10 +392,8 @@ ternaries_t arithmetic_decode(const arithmetic_t encoded) {
     ends[lane] = end;
   }
 
-#if PENTAGO_SSE
-  if (n >= lanes)
-    return arithmetic_decode_avx2(tab, n, ptrs, ends, states);
-#endif
+  if (simd && n >= lanes)
+    return arithmetic_decode_simd(tab, n, ptrs, ends, states);
 
   // Scalar fallback
   ternaries_t result(n);

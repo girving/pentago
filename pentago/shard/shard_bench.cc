@@ -8,6 +8,12 @@
 //   scatter_block (131072 shards, 1 shard in range, 4096 positions/block):
 //     slice 18: 569 ns/position
 //
+// Apple M5 Pro, 2026nov28:
+//   scalar (before the simd.h port):  shard_permute 0.6 ns/call, 162 ns/position
+//                                     scatter_block slices 16, 17, 18: 720, 479, 436 ns/position
+//   Neon (simd.h):                    shard_permute 0.3 ns/call, 81 ns/position
+//                                     scatter_block slices 16, 17, 18: 318, 317, 318 ns/position
+//
 //   Before shift+or shard merge (permutevar pack in in_range8):
 //     scatter_block slice 18 was ~630 ns/position
 //
@@ -55,19 +61,12 @@ TEST(shard_bench, shard_permute) {
     const auto start = wall_time();
     for (const int rep : range(reps)) {
       const uint64_t b = base + uint64_t(rep) * 256;
-#if PENTAGO_SSE
-      const __m256i off0 = _mm256_setr_epi64x(0, 1, 2, 3);
-      const __m256i off1 = _mm256_setr_epi64x(4, 5, 6, 7);
+      const u64x8 off = {0, 1, 2, 3, 4, 5, 6, 7};
       for (int r = 0; r < 256; r += 8) {
-        const __m256i bv = _mm256_set1_epi64x(b + r);
-        const auto y = perm.forward8({_mm256_add_epi64(bv, off0), _mm256_add_epi64(bv, off1)});
+        const auto y = perm.forward8(splat<u64x8>(b + r) + off);
         // Extract one lane to prevent dead code elimination
-        sink += _mm_cvtsi128_si64(_mm256_castsi256_si128(y.v0));
+        sink += y[0];
       }
-#else
-      for (const int r : range(256))
-        sink += perm.forward(b + r);
-#endif
     }
     const double elapsed = (wall_time() - start).seconds();
     best = std::min(best, elapsed);

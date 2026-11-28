@@ -110,6 +110,9 @@ async function test_wasm() {
   const s7 = tests.sqr_test(7)
   assert.equal(s7, 7*7)
 
+  // simd.h helpers on wasm SIMD
+  assert.equal(tests.simd_test(), 0)
+
   // Die test
   try {
     tests.die_test()

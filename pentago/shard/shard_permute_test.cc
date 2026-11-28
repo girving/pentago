@@ -47,6 +47,27 @@ TEST(shard_permute, exhaustive_roundtrip) {
   }
 }
 
+// forward8 and inverse8 against forward and inverse on every value of slices up to 7 (144M values; slice
+// 8 would take 9 s here and much longer on CI), in every lane
+TEST(shard_permute, exhaustive_simd) {
+  for (const int s : range(8)) {
+    const shard_permute_t p(s);
+    const uint64_t n = permute_constants[s].n;
+    for (uint64_t x = 0; x < n; x += 8) {
+      uint64_t in[8], fwd[8], inv[8];
+      for (const int j : range(8))
+        in[j] = (x + 3 * j) % n;  // Every value lands in every lane as x advances
+      store(fwd, p.forward8(load<u64x8>(in)));
+      store(inv, p.inverse8(load<u64x8>(in)));
+      for (const int j : range(8)) {
+        PENTAGO_ASSERT_EQ(fwd[j], p.forward(in[j]));
+        PENTAGO_ASSERT_EQ(inv[j], p.inverse(in[j]));
+      }
+    }
+    slog("slice %d: exhaustive simd passed (n=%llu)", s, n);
+  }
+}
+
 // Exhaustive bijection for small slices: all forward(x) values are distinct
 TEST(shard_permute, exhaustive_bijection) {
   for (const int s : range(5)) {
@@ -212,34 +233,23 @@ TEST(shard_permute, mean_displacement) {
   }
 }
 
-#if PENTAGO_SSE
 // Helper: check that forward8/inverse8 match scalar for 8 specific values
 static void check_forward8(const shard_permute_t& p, const uint64_t xv[8]) {
-  alignas(32) uint64_t in[8], out[8];
-  for (int j = 0; j < 8; j++) in[j] = xv[j];
-  const uint64x8 x = {_mm256_load_si256((const __m256i*)&in[0]),
-                       _mm256_load_si256((const __m256i*)&in[4])};
-  const auto y = p.forward8(x);
-  _mm256_store_si256((__m256i*)&out[0], y.v0);
-  _mm256_store_si256((__m256i*)&out[4], y.v1);
+  uint64_t out[8];
+  store(out, p.forward8(load<u64x8>(xv)));
   for (int j = 0; j < 8; j++)
-    PENTAGO_ASSERT_EQ(out[j], p.forward(in[j]));
+    PENTAGO_ASSERT_EQ(out[j], p.forward(xv[j]));
 }
 
 static void check_inverse8(const shard_permute_t& p, const uint64_t yv[8]) {
-  alignas(32) uint64_t in[8], out[8];
-  for (int j = 0; j < 8; j++) in[j] = yv[j];
-  const uint64x8 y = {_mm256_load_si256((const __m256i*)&in[0]),
-                       _mm256_load_si256((const __m256i*)&in[4])};
-  const auto x = p.inverse8(y);
-  _mm256_store_si256((__m256i*)&out[0], x.v0);
-  _mm256_store_si256((__m256i*)&out[4], x.v1);
+  uint64_t out[8];
+  store(out, p.inverse8(load<u64x8>(yv)));
   for (int j = 0; j < 8; j++)
-    PENTAGO_ASSERT_EQ(out[j], p.inverse(in[j]));
+    PENTAGO_ASSERT_EQ(out[j], p.inverse(yv[j]));
 }
 
-// Verify AVX2 forward8/inverse8 match scalar
-TEST(shard_permute, avx2_forward_matches_scalar) {
+// Verify SIMD forward8/inverse8 match scalar
+TEST(shard_permute, simd_forward_matches_scalar) {
   Random random(uint128_t(0x6a09e667bb67ae85));
   for (const int s : range(19)) {
     const shard_permute_t p(s);
@@ -279,11 +289,11 @@ TEST(shard_permute, avx2_forward_matches_scalar) {
         xv[j] = random.bits<uint64_t>() % c.n;
       check_forward8(p, xv);
     }
-    slog("slice %d: avx2 forward matches scalar", s);
+    slog("slice %d: simd forward matches scalar", s);
   }
 }
 
-TEST(shard_permute, avx2_inverse_matches_scalar) {
+TEST(shard_permute, simd_inverse_matches_scalar) {
   Random random(uint128_t(0xbb67ae856a09e667));
   for (const int s : range(19)) {
     const shard_permute_t p(s);
@@ -311,11 +321,9 @@ TEST(shard_permute, avx2_inverse_matches_scalar) {
         yv[j] = random.bits<uint64_t>() % c.n;
       check_inverse8(p, yv);
     }
-    slog("slice %d: avx2 inverse matches scalar", s);
+    slog("slice %d: simd inverse matches scalar", s);
   }
 }
-#endif  // PENTAGO_SSE
-
 // Fixed-output determinism: known inputs → known outputs, catches platform differences.
 // Generated from slices 0, 9, 18 with specific inputs.
 TEST(shard_permute, determinism) {

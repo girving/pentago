@@ -42,6 +42,7 @@ cc_library(
 
 cc_tests(
     names = [
+        "halfsuper_test",
         "mid_test",
         "benchmark_test",
     ],

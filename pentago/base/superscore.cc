@@ -15,14 +15,7 @@ using std::numeric_limits;
 using std::swap;
 
 int popcount(super_t s) {
-#if PENTAGO_SSE
-  union { __m128i a; uint64_t b[2]; } c[2];
-  c[0].a = s.x;
-  c[1].a = s.y;
-  return popcount(c[0].b[0])+popcount(c[0].b[1])+popcount(c[1].b[0])+popcount(c[1].b[1]);
-#else
-  return popcount(s.a)+popcount(s.b)+popcount(s.c)+popcount(s.d);
-#endif
+  return popcount(s.v);
 }
 
 struct superwin_info_t {
@@ -34,55 +27,41 @@ struct superwin_info_t {
 // and use the state space of the unused quadrants to store the various ways a win
 // could be achieved.  We then do an or reduction over those quadrants.
 //
-// Cost: 4*5*32 = 640 bytes, 16+174 = 190 ops
+// Cost: 4*5*32 = 640 bytes, about 100 vector ops
 super_t super_wins(side_t side) {
   // Load lookup table entries: 4*(1+3) = 16 ops
   const superwin_info_t* table = (const superwin_info_t*)superwin_info;
   #define LOAD(q) const superwin_info_t& i##q = table[512*q+quadrant(side,q)];
   LOAD(0) LOAD(1) LOAD(2) LOAD(3)
 
-  // Prepare for reductions over unused quadrant rotations.  OR<i> is an all-reduce over the ith quadrant.
-#if PENTAGO_SSE
-  #define OR3 /* 3 ops */ \
-    w.x |= w.y; \
-    w.x |= _mm_shuffle_epi32(w.x,LE_MM_SHUFFLE(2,3,0,1)); \
-    w.y = w.x;
-  const int swap = LE_MM_SHUFFLE(1,0,3,2);
-  #define OR2_HALF(x) /* 5 ops */ \
-    x |= _mm_shuffle_epi32(x,swap); \
-    x |= _mm_shufflelo_epi16(_mm_shufflehi_epi16(x,swap),swap);
-  #define OR1_HALF(x) /* 8 ops */ \
-    x |= _mm_slli_epi16(x,4); \
-    x |= _mm_srli_epi16(x,4); \
-    x |= _mm_slli_epi16(x,8); \
-    x |= _mm_srli_epi16(x,8);
-  #define OR0_HALF(x) /* 12 ops */ \
-    x |= _mm_slli_epi16(x,1)&_mm_set1_epi8(0xaa); \
-    x |= _mm_srli_epi16(x,1)&_mm_set1_epi8(0x55); \
-    x |= _mm_slli_epi16(x,2)&_mm_set1_epi8(0xcc); \
-    x |= _mm_srli_epi16(x,2)&_mm_set1_epi8(0x33);
-  #define OR0 OR0_HALF(w.x) OR0_HALF(w.y) // 24 ops
-  #define OR1 OR1_HALF(w.x) OR1_HALF(w.y) // 16 ops
-  #define OR2 OR2_HALF(w.x) OR2_HALF(w.y) // 10 ops
-#else // No SSE
-  #define OR3 \
-    w.a = w.b = w.c = w.d = w.a|w.b|w.c|w.d;
-  #define OR2_PART(x) \
-    x = (x|x>>32)&0x00000000ffffffff; x = x|x<<32; \
-    x = (x|x>>16)&0x0000ffff0000ffff; x = x|x<<16;
-  #define OR1_PART(x) \
-    x = (x|x>>8)&0x00ff00ff00ff00ff; x = x|x<<8; \
-    x = (x|x>>4)&0x0f0f0f0f0f0f0f0f; x = x|x<<4;
-  #define OR0_PART(x) \
-    x = (x|x>>2)&0x3333333333333333; x = x|x<<2; \
-    x = (x|x>>1)&0x5555555555555555; x = x|x<<1;
-  #define OR0 OR0_PART(w.a) OR0_PART(w.b) OR0_PART(w.c) OR0_PART(w.d)
-  #define OR1 OR1_PART(w.a) OR1_PART(w.b) OR1_PART(w.c) OR1_PART(w.d)
-  #define OR2 OR2_PART(w.a) OR2_PART(w.b) OR2_PART(w.c) OR2_PART(w.d)
-#endif
+  // Prepare for reductions over unused quadrant rotations.  OR<i> is an all-reduce over the ith quadrant:
+  // quadrant 3 indexes 64 bit lanes, quadrant 2 the 16 bit chunks within them, and quadrants 1 and 0
+  // the nibbles and bits within 16 bit lanes.
+  #define OR3 /* 4 ops */ { \
+    const u64x4 t = w.v | __builtin_shufflevector(w.v, w.v, 2, 3, 0, 1); \
+    w.v = t | __builtin_shufflevector(t, t, 1, 0, 3, 2); }
+  #define OR2 /* 4 ops */ { \
+    u16x16 x = (u16x16)w.v; \
+    x |= __builtin_shufflevector(x, x, 2, 3, 0, 1, 6, 7, 4, 5, 10, 11, 8, 9, 14, 15, 12, 13); \
+    x |= __builtin_shufflevector(x, x, 1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14); \
+    w.v = (u64x4)x; }
+  #define OR1 /* 8 ops */ { \
+    u16x16 x = (u16x16)w.v; \
+    x |= x << 4; \
+    x |= x >> 4; \
+    x |= x << 8; \
+    x |= x >> 8; \
+    w.v = (u64x4)x; }
+  #define OR0 /* 12 ops */ { \
+    u16x16 x = (u16x16)w.v; \
+    x |= (x << 1) & 0xaaaa; \
+    x |= (x >> 1) & 0x5555; \
+    x |= (x << 2) & 0xcccc; \
+    x |= (x >> 2) & 0x3333; \
+    w.v = (u64x4)x; }
   #define WAY(base,reduction) { super_t w = base; reduction; wins |= w; }
 
-  // Consider all ways to win: 2*12+3*(10+16+24) = 174 ops
+  // Consider all ways to win
   super_t wins(0);
   WAY(i0.vertical & i1.vertical,     OR3 OR2) // Vertical between quadrant 0=(0,0) and 1=(0,1)
   WAY(i0.horizontal & i2.horizontal, OR3 OR1) // Horizontal between quadrant 0=(0,0) and 2=(1,0)

@@ -20,11 +20,12 @@ struct arithmetic_t {
   int serialized_size() const;
 };
 
-// Encode: measures distribution internally
-arithmetic_t arithmetic_encode(const ternaries_t data);
+// Encode: measures distribution internally.  simd = false forces the scalar coder, for tests: both
+// produce the same bytes.
+arithmetic_t arithmetic_encode(const ternaries_t data, const bool simd = true);
 
-// Decode: uses stored counts as weights
-ternaries_t arithmetic_decode(const arithmetic_t encoded);
+// Decode: uses stored counts as weights.  simd = false forces the scalar decoder, for tests.
+ternaries_t arithmetic_decode(const arithmetic_t encoded, const bool simd = true);
 
 // Serialize an arithmetic_t to a self-contained byte buffer
 Array<uint8_t> arithmetic_serialize(const arithmetic_t& group);

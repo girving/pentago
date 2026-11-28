@@ -30,6 +30,51 @@ TEST(ternary, exhaustive_small) {
   }
 }
 
+// unpack_ternary on every valid packed byte (0 to 242) in every position of a 32 byte block, against
+// repeated division by 3, with the digit positions placed by narrow
+TEST(ternary, unpack_exhaustive) {
+  for (const int rot : range(32))
+    for (int base = 0; base < 243; base += 32) {
+      uint8_t bytes[32];
+      for (const int i : range(32))
+        bytes[i] = uint8_t((base + (i + rot) % 32) % 243);
+      int d = 0;
+      unpack_ternary(load<u8x32>(bytes), [&](const u16x16 lo, const u16x16 hi) {
+        uint8_t digits[32];
+        store(digits, narrow(lo, hi));
+        int p3 = 1;
+        for (int k = 0; k < d; k++) p3 *= 3;
+        for (const int i : range(32))
+          PENTAGO_ASSERT_EQ(int(digits[i]), bytes[i] / p3 % 3);
+        d++;
+      });
+      PENTAGO_ASSERT_EQ(d, 5);
+    }
+}
+
+// SIMD counts against the scalar loop: every size up to 2000 bytes' worth, and all symbol mixes
+TEST(ternary, counts_simd_matches_scalar) {
+  for (const int n : range(10001)) {
+    ternaries_t t(n);
+    for (const int i : range(n))
+      t.set(i, n % 4 == 3 ? 2 : int(threefry(n, i) % (1 + n % 3)));
+    const auto c = t.counts(true);
+    PENTAGO_ASSERT_EQ(c, t.counts(false));
+    PENTAGO_ASSERT_EQ(c[0] + c[1] + c[2], uint64_t(n));
+  }
+  // Long enough to cross counts_simd's 32000 byte chunks
+  ternaries_t t(500003);
+  t.fill_random(5, Vector<uint16_t,2>(uint16_t(0.3 * 65536), uint16_t(0.6 * 65536)));
+  PENTAGO_ASSERT_EQ(t.counts(true), t.counts(false));
+  for (const int v : range(3)) {
+    ternaries_t u(200001);
+    for (const int i : range(200001)) u.set(i, v);
+    auto expected = vec<uint64_t>(0, 0, 0);
+    expected[v] = 200001;
+    PENTAGO_ASSERT_EQ(u.counts(true), expected);
+  }
+}
+
 TEST(ternary, random) {
   const auto value = [](const int i) { return int(threefry(42, i) % 3); };
   const int n = 10000;

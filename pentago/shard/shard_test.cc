@@ -212,7 +212,6 @@ TEST(shard, locator_roundtrip) {
   }
 }
 
-#if PENTAGO_SSE
 // Verify in_range8 is exact: no false positives or negatives
 TEST(shard, locator_in_range8) {
   Random random(uint128_t(0xa5a5a5a5));
@@ -223,11 +222,10 @@ TEST(shard, locator_in_range8) {
     const auto sr = range(target, target + 1);
     const shard_locator_t loc(shards, sr);
     for (const int i __attribute__((unused)) : range(10000)) {
-      alignas(32) uint64_t xv[8];
+      uint64_t xv[8];
       for (int j = 0; j < 8; j++)
         xv[j] = random.bits<uint64_t>() % m.total();
-      const uint64x8 x = {_mm256_load_si256((const __m256i*)&xv[0]),
-                           _mm256_load_si256((const __m256i*)&xv[4])};
+      const auto x = load<u64x8>(xv);
       // Collect hits from the mask
       bool flagged[8] = {};
       for (auto mask = loc.in_range8(x); mask; mask.advance())
@@ -257,10 +255,9 @@ TEST(shard, locator_in_range8_boundaries) {
     };
     for (const auto val : boundary_vals) {
       if (val >= m.total()) continue;
-      alignas(32) uint64_t xv[8];
+      uint64_t xv[8];
       for (int j = 0; j < 8; j++) xv[j] = val;
-      const uint64x8 x = {_mm256_load_si256((const __m256i*)&xv[0]),
-                           _mm256_load_si256((const __m256i*)&xv[4])};
+      const auto x = load<u64x8>(xv);
       const auto mask = loc.in_range8(x);
       const bool in = loc.shard(val) >= sr.lo && loc.shard(val) < sr.hi;
       // All 8 lanes have the same value, so mask should be all-set or all-clear
@@ -279,11 +276,10 @@ TEST(shard, locator_in_range8_multi_shard) {
     const auto sr = range(10, 15);
     const shard_locator_t loc(shards, sr);
     for (const int i __attribute__((unused)) : range(10000)) {
-      alignas(32) uint64_t xv[8];
+      uint64_t xv[8];
       for (int j = 0; j < 8; j++)
         xv[j] = random.bits<uint64_t>() % m.total();
-      const uint64x8 x = {_mm256_load_si256((const __m256i*)&xv[0]),
-                           _mm256_load_si256((const __m256i*)&xv[4])};
+      const auto x = load<u64x8>(xv);
       bool flagged[8] = {};
       for (auto mask = loc.in_range8(x); mask; mask.advance())
         flagged[mask.index()] = true;
@@ -295,7 +291,5 @@ TEST(shard, locator_in_range8_multi_shard) {
     slog("slice %d: multi-shard in_range8 exact", slice);
   }
 }
-#endif  // PENTAGO_SSE
-
 }  // namespace
 }  // namespace pentago

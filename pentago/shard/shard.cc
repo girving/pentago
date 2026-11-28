@@ -455,18 +455,13 @@ void scatter_block(
           // Hoist per-position index computation out of rotation loop
           const uint64_t pos = index64(shape, index);
           const uint64_t base_linear = offset + pos * 256;
-#if PENTAGO_SSE
-          const __m256i off0 = _mm256_setr_epi64x(0, 1, 2, 3);
-          const __m256i off1 = _mm256_setr_epi64x(4, 5, 6, 7);
+          const u64x8 off = {0, 1, 2, 3, 4, 5, 6, 7};
           for (int r = 0; r < 256; r += 8) {
-            const __m256i base = _mm256_set1_epi64x(base_linear + r);
-            const auto shuffled = perm.forward8({_mm256_add_epi64(base, off0),
-                                                  _mm256_add_epi64(base, off1)});
+            const auto shuffled = perm.forward8(splat<u64x8>(base_linear + r) + off);
             auto mask = locator.in_range8(shuffled);
             if (!mask) continue;
-            alignas(32) uint64_t sv[8];
-            _mm256_store_si256((__m256i*)&sv[0], shuffled.v0);
-            _mm256_store_si256((__m256i*)&sv[4], shuffled.v1);
+            uint64_t sv[8];
+            store(sv, shuffled);
             for (; mask; mask.advance()) {
               const int j = mask.index();
               const int s = locator.shard(sv[j]);
@@ -475,17 +470,6 @@ void scatter_block(
                   p, black_wins(r + j) + 2 * white_wins(r + j));
             }
           }
-#else
-          for (const int r : range(256)) {
-            const uint64_t shuffled = perm.forward(base_linear + r);
-            const int s = locator.shard(shuffled);
-            if (s < shard_range.lo || s >= shard_range.hi)
-              continue;
-            const uint64_t p = locator.position(shuffled);
-            buffers[s - shard_range.lo].atomic_set_from_zero(
-                p, black_wins(r) + 2 * white_wins(r));
-          }
-#endif
         }
 }
 

@@ -11,6 +11,10 @@ Use `bin/bazel` which wraps bazelisk with sandbox-friendly cache directories:
 
 Always use `-c opt` for tests — some are slow without optimizations.
 
+Every checkout, git worktrees included, shares `bin/bazel`'s output base (`.cache/bazel`), so a second
+worktree's `bazel-bin` is the same directory: copy a build's binaries out before building elsewhere, or
+an "old vs new" comparison silently runs the new binary twice.
+
 On macOS, when running `bin/bazel` via the Bash tool, always use `dangerouslyDisableSandbox: true`. Claude Code's `permissions.allow` doesn't bypass the OS-level macOS sandbox (`sandbox-exec`), which blocks Bazel from writing to its output base and binding to localhost.
 
 In Claude remote containers (claude.ai/code), run `bin/sandbox-setup` once first: it installs bazelisk, clang/lld, and MPI, and routes bazel around download hosts the container's network proxy blocks. After that `bin/bazel` works normally.
@@ -82,7 +86,21 @@ even if all tests pass.
 - Order function arguments with slowly-varying parameters first
 - Use unnamed namespaces for file-local types; use `static` for file-local functions
 - Do not commit until the user has reviewed the code
-- No `__attribute__((target(...)))` — we compile with `-march=native` (in COPTS) so AVX2 is always available
+- SIMD goes through `pentago/utility/simd.h`: GCC/clang vector types (`u64x4` etc.) plus helpers whose
+  per-target branches (AVX2/SSE4, Neon, wasm SIMD, generic) live only there, so other code has no
+  intrinsics or target `#if`s. Targets come from `-march=native` and `-msimd128`; no
+  `__attribute__((target(...)))`. Where a tuned AVX2 loop picked an instruction, the helper's AVX2 branch
+  keeps it. Add a check to `simd_check.h` for every new helper: it runs natively, with
+  `PENTAGO_FORCE_SCALAR` (`simd_scalar_test`), and in wasm (`simd_test` in `js_test.cc`, run by `unit.js`).
+- simd.h gotchas: the wide types are only 16 byte aligned, so never pass them by reference through a
+  deduced template (`auto&`), which claims their natural 32/64 byte alignment (clang's
+  `-Walign-mismatch` catches it, but only when targeting x86); pass by value or through `void*`. GCC 16
+  on arm64 crashes on `aligned(16)` before `may_alias` in a 128 bit vector typedef, and GCC can't mangle
+  `typeof` in a template signature.
+- This Mac is arm64 (Apple M5 Pro), so native builds here take the Neon branches. x86 branches can be
+  compiled here (`/usr/bin/clang++ -target x86_64-apple-macos13 -march=haswell`) but not run (no
+  Rosetta), so CI runs them; estimate x86 speed with Homebrew's `llvm-mca` on that assembly (replace
+  `LCPI` constant pool operands with a register first).
 - Don't allocate large intermediate buffers when direct access suffices
 - Merge consecutive `GEODE_ASSERT`s into one (each assert has overhead, so `GEODE_ASSERT(a && b)` is better than two separate calls)
 - Validate untrusted input upfront (e.g. assert stream lengths sum correctly) rather than clamping during use
@@ -106,9 +124,13 @@ Use `perf` for line-level profiling. Requires `sudo sysctl kernel.perf_event_par
 
 The `perf record` command must run with `dangerouslyDisableSandbox: true` in Claude Code. `perf report` and `perf annotate` can run inside the sandbox.
 
+On macOS, `sample <pid> <seconds> -file out.txt` gives a call tree and a "sort by top of stack" list. For
+wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and run node with
+`--cpu-prof`.
+
 ## SIMD optimization lessons
 
-- On Cascade Lake (this machine), `vpmulld` (mullo_epi32) is **10 cycles latency** — the dominant bottleneck in rANS encode/decode. On Zen2+ it's 5 cycles.
+- On Cascade Lake (where the rANS code was tuned), `vpmulld` (mullo_epi32) is **10 cycles latency** — the dominant bottleneck in rANS encode/decode. On Zen2+ it's 5 cycles.
 - `permutevar8x32` (3c) is better than `cmpeq`+`blendv` chains for 3-element table lookups. Don't try to replace it with comparison-based selection — more ops at lower latency still loses.
 - Derive values instead of looking them up when cheap: e.g. `xmax = freq << 17` saves one permutevar.
 - For encoder renorm (emit bytes), SIMD extract+blend beats scalar spill/reload because state8 feeds directly into the encode step.
@@ -203,9 +225,9 @@ The `perf record` command must run with `dangerouslyDisableSandbox: true` in Cla
 - clang's builtin `inttypes.h` does `#include_next <inttypes.h>` and fails without a libc one; supply
   a one-line shim that includes `<stdint.h>`. `-ffreestanding` implies `-fno-builtin`, so hand-written
   `mem*` loops won't be compiled back into calls to themselves.
-- Wasm SIMD (`-msimd128`, the `PENTAGO_WASM_SIMD` halfsuper_t path) speeds the dense midsolve by
-  only about 2%, since it is memory bound, and a SIMD mid.wasm refuses to load on Safari before
-  16.4. It ships because the tiled solver's codec needs it.
+- Wasm SIMD (`-msimd128`, simd.h's wasm branches under halfsuper_t and the codec's cache scans) speeds
+  the dense midsolve by only about 2%, since it is memory bound, and a SIMD mid.wasm refuses to load on
+  Safari before 16.4. It ships because the tiled solver's codec needs it.
 - Size: keep cold code `WASM_SMALL` and invariant asserts `NON_WASM_ASSERT` (assert strings cost
   bytes). Whole-file `minsize` on `tie.cc`, `halfengine.cc`, `codec.cc`, or `tiled.cc` saves 5-13 KB
   each but slows the cascade or tiled solve by 1-11%, so don't.

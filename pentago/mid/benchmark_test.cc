@@ -34,6 +34,8 @@ using std::unordered_map;
  *   2020oct22 - 5.0 s - on wada after removing branching in inner
  *   2023dec28 - 2.3 s - on julia (M2 MacBook Air) before aggressive memory save (~0.95 GB peak)
  *   2023dec28 - 3.1 s - on julia (M2 MacBook Air) after aggressive memory save (~0.48 GB peak)
+ *   2026nov28 - 1.79 s - M5 Pro, min of 5 (halfsuper_t as two words, as arm64 had it)
+ *   2026nov28 - 1.72 s - M5 Pro, min of 5, halfsuper_t on simd.h (Neon)
  */
 
 TEST(benchmark, slow) {

@@ -20,15 +20,10 @@ static const super_t evens(evens0,~evens0,evens0,~evens0);
 Vector<halfsuper_t,2> split(const super_t s) {
   Vector<super_t,2> v(s&evens,s&~evens);
   v = uninterleave_super(v);
-#if PENTAGO_SSE
-  return vec(halfsuper_t(v[0].x | v[1].y),
-             halfsuper_t(v[0].y | v[1].x));
-#else
-  return vec(halfsuper_t(v[0].a | v[1].c,
-                         v[0].b | v[1].d),
-             halfsuper_t(v[0].c | v[1].a,
-                         v[0].d | v[1].b));
-#endif
+  const auto lo = [](const super_t s) { return u64x2(__builtin_shufflevector(s.v, s.v, 0, 1)); };
+  const auto hi = [](const super_t s) { return u64x2(__builtin_shufflevector(s.v, s.v, 2, 3)); };
+  return vec(halfsuper_t(lo(v[0]) | hi(v[1])),
+             halfsuper_t(hi(v[0]) | lo(v[1])));
 }
 
 // This is called far outside the inner loop, so it does not need to be optimally fast.
@@ -36,35 +31,15 @@ Vector<halfsuper_t,2> split(const super_t s) {
 super_t merge(const halfsuper_t even, const halfsuper_t odd) {
   // Do two interleavings, (even,odd) and (odd,even).
   Vector<super_t,2> v;
-#if PENTAGO_SSE
-  v[0].x = v[1].y = even.s.x;
-  v[0].y = v[1].x =  odd.s.x;
-#elif PENTAGO_WASM_SIMD
-  v[0].a = v[1].c = wasm_u64x2_extract_lane(even.s.x, 0);
-  v[0].b = v[1].d = wasm_u64x2_extract_lane(even.s.x, 1);
-  v[0].c = v[1].a = wasm_u64x2_extract_lane( odd.s.x, 0);
-  v[0].d = v[1].b = wasm_u64x2_extract_lane( odd.s.x, 1);
-#else
-  v[0].a = v[1].c = even.s.a;
-  v[0].b = v[1].d = even.s.b;
-  v[0].c = v[1].a =  odd.s.a;
-  v[0].d = v[1].b =  odd.s.b;
-#endif
+  v[0] = super_t(u64x4(__builtin_shufflevector(even.s.x, odd.s.x, 0, 1, 2, 3)));
+  v[1] = super_t(u64x4(__builtin_shufflevector(odd.s.x, even.s.x, 0, 1, 2, 3)));
   v = interleave_super(v);
   // Pick out the correct result bits
   return (v[0]&evens) | (v[1]&~evens);
 }
 
 int popcount(halfsuper_s h) {
-#if PENTAGO_SSE
-  union { __m128i a; uint64_t b[2]; } c;
-  c.a = h.x;
-  return popcount(c.b[0]) + popcount(c.b[1]);
-#elif PENTAGO_WASM_SIMD
-  return popcount(wasm_u64x2_extract_lane(h.x, 0)) + popcount(wasm_u64x2_extract_lane(h.x, 1));
-#else
-  return popcount(h.a) + popcount(h.b);
-#endif
+  return popcount(h.x);
 }
 
 }

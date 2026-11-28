@@ -66,7 +66,7 @@ build "$mid_out" \
   -Wl,--export={malloc,midsolve,midsolve_tiled,midsolve_tiled_worker,cascade_children} "${mid_srcs[@]}"
 
 build "$tests_out" \
-  -Wl,--export={malloc,sqr_test,sum_test,die_test,int64_test} \
+  -Wl,--export={malloc,sqr_test,sum_test,simd_test,die_test,int64_test} \
   pentago/mid/js_test.cc \
   pentago/utility/wasm_alloc.cc \
   third_party/freestanding/cstring.cc

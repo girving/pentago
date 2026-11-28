@@ -115,8 +115,7 @@ struct shard_locator_t {
     return (position << shard_shift) | shard;
   }
 
-#if PENTAGO_SSE
-  // 8-bit mask with interleaved bit order: {v0[0], v1[0], v0[1], v1[1], ...}.
+  // 8-bit mask with interleaved bit order: {v[0], v[4], v[1], v[5], ...}.
   // Iterate with: for (auto m = mask; m; m.advance()) { int j = m.index(); ... }
   struct shard_mask_t {
     int bits;
@@ -128,18 +127,13 @@ struct shard_locator_t {
 
   // Returns mask of which shuffled values land in [shard_range.lo, shard_range.hi).
   // Exact: no false positives or negatives. Returns 0 in the common case (no hits).
-  shard_mask_t in_range8(const uint64x8 shuffled) const {
-    const __m256i mask_v = _mm256_set1_epi64x(shard_mask);
+  shard_mask_t in_range8(const u64x8 shuffled) const {
     // Merge shard numbers into 8 x uint32 via shift+or (avoids expensive permutevar)
-    const __m256i s0 = _mm256_and_si256(shuffled.v0, mask_v);
-    const __m256i s1 = _mm256_and_si256(shuffled.v1, mask_v);
-    const __m256i s8 = _mm256_or_si256(s0, _mm256_slli_epi64(s1, 32));
-    // Exact range check: shard in [shard_range.lo, shard_range.hi)
-    const __m256i ge_lo = _mm256_cmpgt_epi32(s8, _mm256_set1_epi32(shard_range.lo - 1));
-    const __m256i lt_hi = _mm256_cmpgt_epi32(_mm256_set1_epi32(shard_range.hi), s8);
-    return {_mm256_movemask_ps(_mm256_castsi256_ps(_mm256_and_si256(ge_lo, lt_hi)))};
+    const u64x8 s = shuffled & uint64_t(shard_mask);
+    const i32x8 s8 = (i32x8)(__builtin_shufflevector(s, s, 0, 1, 2, 3) | __builtin_shufflevector(s, s, 4, 5, 6, 7) << 32);
+    // Exact range check: shard in [shard_range.lo, shard_range.hi), by signed compares
+    return {bitmask((s8 > splat<i32x8>(shard_range.lo - 1)) & (splat<i32x8>(shard_range.hi) > s8))};
   }
-#endif  // PENTAGO_SSE
 };
 
 // Shard file header

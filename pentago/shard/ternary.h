@@ -2,7 +2,7 @@
 #pragma once
 
 #include "pentago/utility/array.h"
-#include "pentago/utility/sse.h"
+#include "pentago/utility/simd.h"
 #include "pentago/utility/uint128.h"
 #include "pentago/utility/vector.h"
 namespace pentago {
@@ -26,8 +26,8 @@ struct ternaries_t {
   // Safe for concurrent writes to different positions (and even the same byte).
   void atomic_set_from_zero(const uint64_t i, const int v);
 
-  // Count occurrences of each symbol
-  Vector<uint64_t,3> counts() const;
+  // Count occurrences of each symbol.  simd = false forces the scalar loop, for tests.
+  Vector<uint64_t,3> counts(const bool simd = true) const;
 
   // Fill with random ternary values using threefry.
   // Thresholds are uint16 cumulative: r < t[0] → 0, r < t[1] → 1, else → 2.
@@ -60,27 +60,20 @@ struct ternary_writer_t {
   void flush();
 };
 
-#if PENTAGO_SSE
-
-// AVX2: unpack 32 ternary-packed bytes into 5 rounds of 32 digits each.
-// Calls f(lo_remainders, hi_remainders) for each of the 5 digit positions,
-// where lo/hi are __m256i of 16x uint16 remainders in {0, 1, 2}.
+// Unpack 32 ternary-packed bytes into 5 rounds of 32 digits each.  Calls f(lo, hi) for each of the 5
+// digit positions, where lo and hi are 16 lanes of remainders in {0, 1, 2}, in widen's lane order
+// (see utility/simd.h): narrow(lo, hi) restores byte order.  Division by 3 is a high product with
+// 0x5556, exact for 16 bit numerators below 2^15.
 template<class F>
-static inline void unpack_ternary_avx2(const __m256i raw, F&& f) {
-  const __m256i rcp3 = _mm256_set1_epi16(0x5556);
-  const __m256i three = _mm256_set1_epi16(3);
-  __m256i lo = _mm256_unpacklo_epi8(raw, _mm256_setzero_si256());
-  __m256i hi = _mm256_unpackhi_epi8(raw, _mm256_setzero_si256());
+static inline void unpack_ternary(const u8x32 raw, F&& f) {
+  const u16x16 rcp3 = splat<u16x16>(0x5556);
+  auto [lo, hi] = widen(raw);
   for (int d = 0; d < 5; d++) {
-    const __m256i qlo = _mm256_mulhi_epu16(lo, rcp3);
-    const __m256i qhi = _mm256_mulhi_epu16(hi, rcp3);
-    f(_mm256_sub_epi16(lo, _mm256_mullo_epi16(qlo, three)),
-      _mm256_sub_epi16(hi, _mm256_mullo_epi16(qhi, three)));
+    const u16x16 qlo = mulhi(lo, rcp3), qhi = mulhi(hi, rcp3);
+    f(lo - qlo * 3, hi - qhi * 3);
     lo = qlo;
     hi = qhi;
   }
 }
-
-#endif  // PENTAGO_SSE
 
 }  // namespace pentago

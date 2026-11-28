@@ -597,10 +597,8 @@ void write_counts(const MPI_Comm comm, const string& filename, const accumulatin
 // The 64 bit part of big endianness is handled by numpy, so we're left with everything up to 256 bits
 static inline void semiswap(Vector<super_t,2>& s) {
 #ifdef PENTAGO_BIG_ENDIAN
-  swap(s.x.a,s.x.d);
-  swap(s.x.b,s.x.c);
-  swap(s.y.a,s.y.d);
-  swap(s.y.b,s.y.c);
+  s.x.v = __builtin_shufflevector(s.x.v, s.x.v, 3, 2, 1, 0);
+  s.y.v = __builtin_shufflevector(s.y.v, s.y.v, 3, 2, 1, 0);
 #endif
 }
 

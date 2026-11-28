@@ -7,7 +7,6 @@
 #include "pentago/utility/array.h"
 #include "pentago/utility/index.h"
 #include "pentago/utility/range.h"
-#include "pentago/utility/sse.h"
 #include "pentago/utility/log.h"
 #include <cstring>
 namespace pentago {

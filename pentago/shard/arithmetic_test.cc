@@ -34,6 +34,39 @@ void roundtrip(const ternaries_t input) {
     PENTAGO_ASSERT_EQ(decoded[i], input[i]);
 }
 
+// The SIMD and scalar coders must agree byte for byte, since files written on one target are read on
+// others, and each decoder must read the other's streams.  Checked on every size up to 2000 (all batch
+// and tail splits, sizes below a lane count), on skewed, degenerate, and random distributions.
+void check_simd_matches_scalar(const ternaries_t input) {
+  PENTAGO_ASSERT_EQ(input.counts(true), input.counts(false));
+  const auto simd = arithmetic_encode(input, true);
+  const auto scalar = arithmetic_encode(input, false);
+  PENTAGO_ASSERT_EQ(simd.counts, scalar.counts);
+  PENTAGO_ASSERT_EQ(simd.stream_lengths, scalar.stream_lengths);
+  ASSERT_TRUE(simd.data == scalar.data) << "size " << input.size;
+  for (const bool decode_simd : {false, true}) {
+    const auto decoded = arithmetic_decode(simd, decode_simd);
+    PENTAGO_ASSERT_EQ(decoded.size, input.size);
+    ASSERT_TRUE(decoded.bytes() == input.bytes()) << "size " << input.size << ", simd decode " << decode_simd;
+  }
+}
+
+TEST(arithmetic, simd_matches_scalar) {
+  Random random(4801);
+  const Vector<uint64_t,3> weights[] = {{1, 1, 1}, {60, 30, 10}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 0},
+                                        {0, 1, 1}, {1000000, 1, 1}, {1, 1000000, 3}};
+  for (const int n : range(2001))
+    check_simd_matches_scalar(random_ternaries(random, n, weights[n % 9]));
+  for (const auto& w : weights)
+    for (const int n : {159, 160, 161, 4799, 4800, 4801, 100000})
+      check_simd_matches_scalar(random_ternaries(random, n, w));
+  // A large stream with a fixed hash, so x86 and arm64 CI runs agree with each other as well
+  ternaries_t big(1000003);
+  big.fill_random(77, Vector<uint16_t,2>(uint16_t(0.5 * 65536), uint16_t(0.8 * 65536)));
+  check_simd_matches_scalar(big);
+  ASSERT_EQ(sha1(arithmetic_encode(big).data), sha1(arithmetic_encode(big, false).data));
+}
+
 TEST(arithmetic, roundtrip_uniform) {
   Random random(42);
   // Encode 8 symbols (one per lane), then decode — simplest multi-symbol test
@@ -278,6 +311,8 @@ TEST(arithmetic, benchmark) {
   //   2026mar30 AVX2:        222.4 M/s   203.5 M/s
   //   2026mar30 opt:         296.3 M/s   305.5 M/s
   //   AVX2/scalar speedup:     8.1x        4.0x
+  //   2026nov28 M5 Pro scalar:     167 M/s     314 M/s
+  //   2026nov28 M5 Pro Neon:       484 M/s     598 M/s   (simd.h port of the AVX2 code)
   const int n = 10000000;
   const auto weights = vec<uint64_t>(60, 30, 10);
   const double total_w = 100.0;

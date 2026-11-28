@@ -1,6 +1,7 @@
 // Test functions for wasm / js interface
 
 #include "pentago/mid/midengine.h"
+#include "pentago/utility/simd_check.h"
 #include "pentago/utility/wasm.h"
 #include <cstdint>
 namespace pentago {
@@ -29,6 +30,11 @@ WASM_EXPORT uint32_t sum_test(const int num, const uint64_t* data) {
   for (const auto n : RawArray<const uint64_t>(num, data))
     sum += n;
   return sum >> 32;
+}
+
+// The simd.h checks on wasm SIMD.  The first failed check dies with its name; otherwise returns 0.
+WASM_EXPORT int simd_test() {
+  return simd_check([](const char* what) { die(what); });
 }
 
 WASM_EXPORT void die_test() {

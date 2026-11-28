@@ -2,15 +2,15 @@
 #pragma once
 
 #include "../utility/metal.h"
-#include "../utility/sse.h"
+#include "../utility/simd.h"
 #include "../utility/wasm.h"
 #include "../utility/zero.h"
 
+// One 128 bit vector in C++.  Metal and C (the iOS app's Swift bridging header) see two words, which
+// is the same layout except for alignment, and they only share structs with each other.
 typedef struct halfsuper_s_ {
-#if PENTAGO_SSE
-  __m128i x;
-#elif PENTAGO_WASM_SIMD
-  v128_t x;
+#if PENTAGO_CPP
+  pentago::u64x2 x;
 #else
   uint64_t a, b;
 #endif
