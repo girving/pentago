@@ -189,7 +189,9 @@ The `perf record` command must run with `dangerouslyDisableSandbox: true` in Cla
   keep Firebase's one hour default, and a reload picks up a deploy. Firebase ignores the query, so a
   page cached from before a deploy can still fetch a not-yet-loaded file's new version.
 - Phone layout is CSS only, below 800px: the menu is a label toggling a hidden checkbox. `details.html`
-  carries its own copy of the layout css from `cc/site.cc`.
+  and `404.html` each carry their own copy of the layout css from `cc/site.cc`.
+- `404.html` is what Firebase serves, with status 404, for any path matching no file (`./serve` does
+  the same). It is static, with no script, and every url in it is absolute since it shows at any depth.
 - The built-in browser pane has run solves about 4x slower than node while the user was away from the
   Mac (likely throttling); time solves in node (`mid_sync.js` from `bazel-bin/web/client/public`).
 

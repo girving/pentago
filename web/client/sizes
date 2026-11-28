@@ -14,10 +14,12 @@ stage = sys.argv[1] if len(sys.argv) > 1 else subprocess.check_output(['./stage'
 # Various types of files
 ignore = ()
 details = ('details.html', 'counts.svg', 'favicon.svg')
+missing = ('404.html',)
 main = ('index.html', 'app.js', 'mid_worker.js', 'mid_helper.js', 'mid.wasm')
 def invert(name, paths):
   return {p:name for p in paths}
-map = {**invert('main', main), **invert('details', details), **invert('ignore', ignore)}
+map = {**invert('main', main), **invert('details', details), **invert('missing', missing),
+       **invert('ignore', ignore)}
 
 # Collect sizes
 sizes = collections.defaultdict(dict)
@@ -31,7 +33,7 @@ def show(name, size, pre=''):
   size = f'{size:,}'
   spaces = ' '*(27 - len(size) - len(name))
   print(f'{pre}{name}:{spaces}{size}{reset}')
-for k in ('main', 'details', 'ignore'):
+for k in ('main', 'details', 'missing', 'ignore'):
   total = sum(sizes[k].values())
   show(k, total, pre=blue)
   for p, s in sorted(sizes[k].items(), key=lambda x: x[1]):

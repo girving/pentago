@@ -92,6 +92,14 @@ async function test_site() {
   assert.deepEqual([...loaded].sort(), ['mid.wasm', 'mid_helper.js', 'mid_worker.js'])
   for (const f of loaded)
     assert(staged.includes(f), f + ' is not staged')
+  // 404.html answers unknown paths at any depth, in production and under ./serve, so each url in it
+  // is absolute
+  assert(readFileSync('../stage', 'utf8').includes('public/404.html'), '404.html is not staged')
+  assert(serve.includes('open("404.html"'), './serve does not answer with 404.html')
+  const urls = [...readFileSync('../public/404.html', 'utf8').matchAll(/(?:href|src)="([^"]*)"/g)]
+  assert(urls.length > 9)
+  for (const [, url] of urls)
+    assert(/^\/(?!\/)/.test(url), '404.html has a relative url: ' + url)
 }
 
 async function test_wasm() {

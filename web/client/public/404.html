@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Page not found</title>
+  <!-- Firebase hosting serves this page, with status 404, for every path that matches no file, at any
+       depth.  So every url in it is absolute, and it loads no script: the board is static svg. -->
+  <style>
+    /* Layout: grid sidebar.  On narrow screens the page goes full width, and a bar under the title
+     * holds a menu button: a label toggling a hidden checkbox, which shows the nav links below it.
+     * Mirrors the css generated into index.html by cc/site.cc. */
+    html { overflow-y: scroll }
+    body {
+      background: #d5d6d7;
+      line-height: 1;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .all {
+      max-width: 60em;
+      margin: 0 auto;
+      background: #fff;
+      border: 1px solid;
+      border-radius: 1em;
+      overflow: hidden;
+    }
+    header { text-align: center; background: silver; border-bottom: 1px solid; display: flow-root }
+    .main { display: grid; grid-template-columns: 11em 1fr }
+    nav { background: silver }
+    nav a {
+      display: block;
+      height: 3em;
+      line-height: 3em;
+      text-align: center;
+      text-decoration: none;
+      border-bottom: 1px solid #000;
+      color: #000;
+    }
+    nav a:hover { background: #fff }
+    #menu, nav label { display: none }
+    .content { border-left: 1px solid #000; position: relative }
+    @media (max-width: 800px) {
+      /* Silver behind the page, which phones also show around the status bar, and a white panel that
+       * fills the screen */
+      html { background: silver }
+      body { margin: 0; background: none }
+      .all { border: 0; border-radius: 0; min-height: 100vh; min-height: 100dvh }
+      .main {
+        position: relative;
+        display: block;
+        padding-top: 3em;
+        background: linear-gradient(silver, silver) 0 0 / 100% 3em no-repeat;
+      }
+      .content { position: static; border-left: 0; border-top: 1px solid }
+      nav.contents { position: absolute; top: 0; left: 0; z-index: 1; width: 12em }
+      nav label {
+        display: block;
+        height: 3em;
+        line-height: 3em;
+        text-align: center;
+        border-right: 1px solid;
+        cursor: pointer;
+      }
+      #menu:checked + label { border-bottom: 1px solid }
+      nav.contents a { display: none; border-right: 1px solid }
+      #menu:checked ~ a { display: block }
+    }
+    /* Board, with the colors and geometry of the one src/app.js builds: quadrants are 3x3 squares
+     * centered at (±1.55, ±1.55), stones have radius .4 */
+    #board { width: min(400px, 100%); display: block; margin: 0 auto }
+    .board, .c { fill: tan }
+    .c { stroke: #000; stroke-width: .024 }
+    .b { fill: #000 }
+    .w { fill: #fff }
+    .sep { fill: darkgray }
+    /* The stuck quadrant starts a clockwise turn along the path of a real one, and jams halfway.  Its
+     * transform is the translate-rotate chain of src/app.js (derived in tex/transforms.tex), which
+     * swings the quadrant outward so that two of its corners slide along the separators and it never
+     * crosses a neighbor.  For the upper left quadrant turned clockwise by 45 + t degrees, that is
+     *   T(.05) R(-t) T(3/sqrt(8)) R(2t) T(3/sqrt(8)) R(45),  where T(v) = translate(-v, -v)
+     * with t running from -45 to 45 over a whole turn.  Every keyframe keeps this list of functions,
+     * so css interpolates each one as it does in a real turn, and jam's timing is the first half of a
+     * real turn's .5s ease-in-out.  At rest in the jam (t = 0) the chain is the plain transform that
+     * .jam carries. */
+    .jam {
+      transform: translate(-2.1713px, -2.1713px) rotate(45deg);
+      animation: jam .25s .5s cubic-bezier(.42, 0, .71, .5) both;
+    }
+    @keyframes jam {
+      from {
+        transform: translate(-.05px, -.05px) rotate(45deg) translate(-1.0607px, -1.0607px) rotate(-90deg)
+                   translate(-1.0607px, -1.0607px) rotate(45deg);
+      }
+      to {
+        transform: translate(-.05px, -.05px) rotate(0deg) translate(-1.0607px, -1.0607px) rotate(0deg)
+                   translate(-1.0607px, -1.0607px) rotate(45deg);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .jam { animation: none }
+    }
+    #status { text-align: center; line-height: 1.2em; padding: 0 1em 2em }
+  </style>
+  <link rel="shortcut icon" type="image/svg+xml" href="/favicon.svg">
+  <meta name="description" content="pentago strongly solved">
+</head>
+<body>
+
+<div class="all">
+  <header>
+    <h2>Pentago is a first player win</h2>
+    <h3>Explore perfect pentago play</h3>
+  </header>
+
+  <div class="main">
+    <nav class="contents"><input type="checkbox" id="menu"><label for="menu">&#9776; Menu</label>
+      <a href="/">Home</a>
+      <a href="/details.html#intro">Introduction</a>
+      <a href="/details.html#rules">Pentago rules</a>
+      <a href="/details.html#algorithms">Algorithms</a>
+      <a href="/details.html#server">Server setup</a>
+      <a href="/details.html#open">Code and data</a>
+      <a href="/details.html#useful">Usefulness</a>
+      <a href="/details.html#thanks">Acknowledgements</a>
+      <a href="/details.html#contact">Contact</a>
+    </nav>
+
+    <div class="content">
+      <!-- Black has placed a fifth stone and is turning the upper left quadrant clockwise, which
+           would line up five in the second row.  The turn never finishes, so the board is neither
+           the position before it nor the one after.  The view box is as wide as the main page's, so
+           the board is the same size, and it leaves room above for the quadrant to swing out. -->
+      <svg id="board" viewBox="-4.7 -4.5 9.4 8" role="img"
+           aria-label="A pentago board with one quadrant stuck halfway through a rotation">
+        <rect class="sep" x="-.05" y="-3.15" width=".1" height="6.3" />
+        <rect class="sep" x="-3.15" y="-.05" width="6.3" height=".1" />
+        <g transform="translate(1.55 -1.55)">
+          <rect class="board" x="-1.5" y="-1.5" width="3" height="3" />
+          <circle class="c" cx="-1" cy="-1" r=".4" />
+          <circle class="c" cx="0" cy="-1" r=".4" />
+          <circle class="c" cx="1" cy="-1" r=".4" />
+          <circle class="c b" cx="-1" cy="0" r=".4" />
+          <circle class="c b" cx="0" cy="0" r=".4" />
+          <circle class="c b" cx="1" cy="0" r=".4" />
+          <circle class="c w" cx="-1" cy="1" r=".4" />
+          <circle class="c" cx="0" cy="1" r=".4" />
+          <circle class="c" cx="1" cy="1" r=".4" />
+        </g>
+        <g transform="translate(-1.55 1.55)">
+          <rect class="board" x="-1.5" y="-1.5" width="3" height="3" />
+          <circle class="c" cx="-1" cy="-1" r=".4" />
+          <circle class="c" cx="0" cy="-1" r=".4" />
+          <circle class="c w" cx="1" cy="-1" r=".4" />
+          <circle class="c" cx="-1" cy="0" r=".4" />
+          <circle class="c" cx="0" cy="0" r=".4" />
+          <circle class="c" cx="1" cy="0" r=".4" />
+          <circle class="c" cx="-1" cy="1" r=".4" />
+          <circle class="c" cx="0" cy="1" r=".4" />
+          <circle class="c" cx="1" cy="1" r=".4" />
+        </g>
+        <g transform="translate(1.55 1.55)">
+          <rect class="board" x="-1.5" y="-1.5" width="3" height="3" />
+          <circle class="c" cx="-1" cy="-1" r=".4" />
+          <circle class="c" cx="0" cy="-1" r=".4" />
+          <circle class="c" cx="1" cy="-1" r=".4" />
+          <circle class="c" cx="-1" cy="0" r=".4" />
+          <circle class="c w" cx="0" cy="0" r=".4" />
+          <circle class="c" cx="1" cy="0" r=".4" />
+          <circle class="c" cx="-1" cy="1" r=".4" />
+          <circle class="c" cx="0" cy="1" r=".4" />
+          <circle class="c" cx="1" cy="1" r=".4" />
+        </g>
+        <g class="jam">
+          <rect class="board" x="-1.5" y="-1.5" width="3" height="3" />
+          <circle class="c w" cx="-1" cy="-1" r=".4" />
+          <circle class="c b" cx="0" cy="-1" r=".4" />
+          <circle class="c" cx="1" cy="-1" r=".4" />
+          <circle class="c" cx="-1" cy="0" r=".4" />
+          <circle class="c b" cx="0" cy="0" r=".4" />
+          <circle class="c" cx="1" cy="0" r=".4" />
+          <circle class="c" cx="-1" cy="1" r=".4" />
+          <circle class="c" cx="0" cy="1" r=".4" />
+          <circle class="c" cx="1" cy="1" r=".4" />
+        </g>
+      </svg>
+      <div id="status">
+        <h2>404: Page not found</h2>
+        <p><a href="/">Back to the empty board</a></p>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

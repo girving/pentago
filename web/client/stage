@@ -10,7 +10,7 @@ stage=$(mktemp -d)
 mkdir "$stage/public"
 cp "$bin"/web/client/public/{index.html,counts.svg,favicon.svg,mid.wasm,app.js,mid_worker.js,mid_helper.js} \
    "$stage/public/"
-cp public/details.html "$stage/public/"
+cp public/details.html public/404.html "$stage/public/"
 cp firebase.json .firebaserc "$stage/"
 chmod -R u+w "$stage"  # bazel outputs are read-only
 echo "$stage"

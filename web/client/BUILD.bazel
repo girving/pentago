@@ -118,6 +118,7 @@ genrule(
 filegroup(
     name = "site",
     srcs = [
+        "public/404.html",
         "public/details.html",
         ":app",
         ":counts",
@@ -140,6 +141,7 @@ sh_test(
     data = [
         ":wasm",
         "firebase.json",
+        "public/404.html",
         "serve",
         "src/app.js",
         "src/board.js",
