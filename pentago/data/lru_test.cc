@@ -1,11 +1,11 @@
 #include "pentago/data/lru.h"
-#include "gtest/gtest.h"
+#include "pentago/utility/tests.h"
 namespace pentago {
 namespace {
 
 using std::make_tuple;
 
-TEST(lru, lru) {
+TEST(lru) {
   lru_t<int,string> lru;
   lru.add(7,"7");
   lru.add(1,"1");

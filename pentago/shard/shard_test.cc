@@ -9,7 +9,6 @@
 #include "pentago/utility/log.h"
 #include "pentago/utility/temporary.h"
 #include "pentago/utility/test_assert.h"
-#include "gtest/gtest.h"
 #include <numeric>
 #include <unordered_set>
 namespace pentago {
@@ -17,7 +16,7 @@ namespace {
 
 using std::unordered_set;
 
-TEST(shard, total) {
+TEST(total) {
   for (const int slice : range(4 + 1)) {
     const shard_mapping_t m(slice);
     uint64_t expected = 0;
@@ -28,7 +27,7 @@ TEST(shard, total) {
   }
 }
 
-TEST(shard, exhaustive_roundtrip) {
+TEST(exhaustive_roundtrip) {
   for (const int slice : range(4 + 1)) {
     const shard_mapping_t m(slice);
     unordered_set<uint64_t> seen;
@@ -57,7 +56,7 @@ TEST(shard, exhaustive_roundtrip) {
   }
 }
 
-TEST(shard, board_roundtrip) {
+TEST(board_roundtrip) {
   for (const int slice : range(4 + 1)) {
     const shard_mapping_t m(slice);
     for (const uint64_t i : range(m.total())) {
@@ -69,7 +68,7 @@ TEST(shard, board_roundtrip) {
   }
 }
 
-TEST(shard, shard_distribution) {
+TEST(shard_distribution) {
   for (const int slice : range(4 + 1)) {
     const shard_mapping_t m(slice);
     const int shards = 16;  // power of two
@@ -91,7 +90,7 @@ TEST(shard, shard_distribution) {
   }
 }
 
-TEST(shard, header_roundtrip) {
+TEST(header_roundtrip) {
   shard_header_t h;
   h.max_slice = 18;
   h.shard_id = 42;
@@ -106,7 +105,7 @@ TEST(shard, header_roundtrip) {
   PENTAGO_ASSERT_EQ(h2.total_shards, 100000u);
 }
 
-TEST(shard, file_roundtrip) {
+TEST(file_roundtrip) {
   const int max_slice = 3;
   const int n_groups = max_slice + 1;
 
@@ -151,7 +150,7 @@ TEST(shard, file_roundtrip) {
 }
 
 // strip_shard keeps the header and the low groups byte for byte, and the result reads back
-TEST(shard, strip) {
+TEST(strip) {
   const int max_slice = 4;
   vector<arithmetic_t> groups;
   for (const int s : range(max_slice + 1)) {
@@ -196,7 +195,7 @@ TEST(shard, strip) {
 }
 
 // Verify shard_locator_t::shard() and position() are consistent with shuffled_index()
-TEST(shard, locator_roundtrip) {
+TEST(locator_roundtrip) {
   for (const int slice : range(5)) {
     const shard_mapping_t m(slice);
     for (const int shards : {4, 16, 64, 128}) {
@@ -213,7 +212,7 @@ TEST(shard, locator_roundtrip) {
 }
 
 // Verify in_range8 is exact: no false positives or negatives
-TEST(shard, locator_in_range8) {
+TEST(locator_in_range8) {
   Random random(uint128_t(0xa5a5a5a5));
   for (const int slice : range(5, 19)) {
     const shard_mapping_t m(slice);
@@ -240,7 +239,7 @@ TEST(shard, locator_in_range8) {
 }
 
 // Verify in_range8 with boundary values
-TEST(shard, locator_in_range8_boundaries) {
+TEST(locator_in_range8_boundaries) {
   for (const int slice : range(5, 15)) {
     const shard_mapping_t m(slice);
     const int shards = 64;
@@ -268,7 +267,7 @@ TEST(shard, locator_in_range8_boundaries) {
 }
 
 // Verify in_range8 with multi-shard ranges
-TEST(shard, locator_in_range8_multi_shard) {
+TEST(locator_in_range8_multi_shard) {
   Random random(uint128_t(0xdeadbeef));
   for (const int slice : range(5, 15)) {
     const shard_mapping_t m(slice);

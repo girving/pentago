@@ -187,7 +187,7 @@ void toplevel(int argc, char** argv) {
   gcs_init(o.credentials);
   init_threads(-1, -1);
 
-  const string sharder = "pentago/shard/sharder";
+  const string sharder = SHARDER;
 
   // Run the sharder with GCS paths
   slog("=== Running sharder ===");

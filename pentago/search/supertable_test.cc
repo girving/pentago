@@ -1,6 +1,6 @@
 #include "pentago/search/supertable.h"
 #include "pentago/utility/log.h"
-#include "gtest/gtest.h"
+#include "pentago/utility/tests.h"
 
 namespace pentago {
 namespace {
@@ -73,7 +73,7 @@ void supertable_test(const int epochs) {
   slog("total lookups = %d", total_lookups);
 }
 
-TEST(search, supertable) {
+TEST(supertable) {
   supertable_test(10);
 }
 

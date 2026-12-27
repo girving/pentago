@@ -8,7 +8,6 @@
 #include "pentago/utility/range.h"
 #include "pentago/utility/threefry.h"
 #include "pentago/utility/log.h"
-#include "gtest/gtest.h"
 #include "pentago/utility/test_assert.h"
 #include <functional>
 #include <unordered_set>
@@ -28,7 +27,7 @@ Array<board_t> old_moves(const board_t board, const bool turn, const bool simple
   return results;
 }
 
-TEST(pentago, misc) {
+TEST(misc) {
   Random random(73120);
   for (int step = 0; step < 100; step++) {
     const auto board = random_board(random);
@@ -171,19 +170,19 @@ void win_test(const string& rotations) {
   slog("wins %d, ties %d", wins, ties);
 }
 
-TEST(pentago, unrotated_win) {
+TEST(unrotated_win) {
   win_test("none");
 }
 
-TEST(pentago, rotated_win) {
+TEST(rotated_win) {
   win_test("single");
 }
 
-TEST(pentago, arbitrarily_rotated_win) {
+TEST(arbitrarily_rotated_win) {
   win_test("any");
 }
 
-TEST(pentago, hash) {
+TEST(hash) {
   // Verify that hash_board and inverse_hash_board are inverses
   Random random(71231);
   for (int i = 0; i < 256; i++) {
@@ -200,7 +199,7 @@ TEST(pentago, hash) {
   }
 }
 
-TEST(pentago, popcounts_over_stabilizers) {
+TEST(popcounts_over_stabilizers) {
   const int steps = 1024;
   Random random(83191941);
   unordered_set<board_t> seen;
@@ -240,7 +239,7 @@ TEST(pentago, popcounts_over_stabilizers) {
   }
 }
 
-TEST(pentago, transform_board_local) {
+TEST(transform_board_local) {
   Random random(7142);
   for (const int step __attribute__((unused)) : range(1000)) {
     const board_t board = random_board(random, random.uniform<int>(0, 37));

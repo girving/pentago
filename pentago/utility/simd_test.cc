@@ -4,13 +4,12 @@
 #include "pentago/utility/simd_check.h"
 #include "pentago/utility/log.h"
 #include "pentago/utility/test_assert.h"
-#include "gtest/gtest.h"
 namespace pentago {
 namespace {
 
-TEST(simd, check) {
+TEST(check) {
   slog("simd branch: %s", simd_name());
-  const int failures = simd_check([](const char* what) { ADD_FAILURE() << "simd check failed: " << what; });
+  const int failures = simd_check([](const char* what) { slog("simd check failed: %s", what); });
   PENTAGO_ASSERT_EQ(failures, 0);
 }
 

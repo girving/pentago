@@ -5,11 +5,10 @@
 #include "pentago/utility/test_assert.h"
 #include "pentago/utility/thread.h"
 #include "pentago/utility/threefry.h"
-#include "gtest/gtest.h"
 namespace pentago {
 namespace {
 
-TEST(ternary, exhaustive_small) {
+TEST(exhaustive_small) {
   for (const int n : range(16)) {
     ternaries_t t(n);
     // Verify initialized to zero
@@ -32,7 +31,7 @@ TEST(ternary, exhaustive_small) {
 
 // unpack_ternary on every valid packed byte (0 to 242) in every position of a 32 byte block, against
 // repeated division by 3, with the digit positions placed by narrow
-TEST(ternary, unpack_exhaustive) {
+TEST(unpack_exhaustive) {
   for (const int rot : range(32))
     for (int base = 0; base < 243; base += 32) {
       uint8_t bytes[32];
@@ -53,7 +52,7 @@ TEST(ternary, unpack_exhaustive) {
 }
 
 // SIMD counts against the scalar loop: every size up to 2000 bytes' worth, and all symbol mixes
-TEST(ternary, counts_simd_matches_scalar) {
+TEST(counts_simd_matches_scalar) {
   for (const int n : range(10001)) {
     ternaries_t t(n);
     for (const int i : range(n))
@@ -75,7 +74,7 @@ TEST(ternary, counts_simd_matches_scalar) {
   }
 }
 
-TEST(ternary, random) {
+TEST(random) {
   const auto value = [](const int i) { return int(threefry(42, i) % 3); };
   const int n = 10000;
   ternaries_t t(n);
@@ -85,7 +84,7 @@ TEST(ternary, random) {
     PENTAGO_ASSERT_EQ(t[i], value(i));
 }
 
-TEST(ternary, boundary) {
+TEST(boundary) {
   // Sizes that are and aren't multiples of 5
   for (const int n : {0, 1, 4, 5, 6, 9, 10, 11, 99, 100, 101}) {
     ternaries_t t(n);
@@ -101,7 +100,7 @@ TEST(ternary, boundary) {
   }
 }
 
-TEST(ternary, byte_count) {
+TEST(byte_count) {
   PENTAGO_ASSERT_EQ(ternaries_t(0).bytes().size(), 0);
   PENTAGO_ASSERT_EQ(ternaries_t(1).bytes().size(), 1);
   PENTAGO_ASSERT_EQ(ternaries_t(5).bytes().size(), 1);
@@ -110,7 +109,7 @@ TEST(ternary, byte_count) {
   PENTAGO_ASSERT_EQ(ternaries_t(11).bytes().size(), 3);
 }
 
-TEST(ternary, counts) {
+TEST(counts) {
   // Uniform
   const auto value = [](const int i) { return int(threefry(42, i) % 3); };
   const int n = 10000;
@@ -148,7 +147,7 @@ TEST(ternary, counts) {
   }
 }
 
-TEST(ternary, fill_random) {
+TEST(fill_random) {
   const auto thresh = Vector<uint16_t,2>(uint16_t(0.6 * 65536), uint16_t(0.9 * 65536));
   // Test all sizes 0..50 plus some larger ones
   for (const int n : {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 39, 40, 41, 100, 1000}) {
@@ -176,7 +175,7 @@ TEST(ternary, fill_random) {
   ASSERT_GT(diffs, 100);
 }
 
-TEST(ternary, atomic_set_from_zero) {
+TEST(atomic_set_from_zero) {
   // Sequential: verify it produces the same result as set() on zero-initialized buffers
   for (const int n : {0, 1, 4, 5, 6, 10, 11, 100, 101, 1000}) {
     ternaries_t a(n), b(n);

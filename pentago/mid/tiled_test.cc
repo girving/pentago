@@ -6,7 +6,6 @@
 #include "pentago/base/board.h"
 #include "pentago/utility/random.h"
 #include "pentago/utility/log.h"
-#include "gtest/gtest.h"
 #include "pentago/utility/test_assert.h"
 #include <unordered_map>
 namespace pentago {
@@ -15,7 +14,7 @@ namespace {
 using std::unordered_map;
 
 // Random in-play masks and subsets with the kinds of structure the codec targets
-TEST(codec, roundtrip) {
+TEST(roundtrip) {
   Random random(7);
   for (const int trial : range(20)) {
     const int n = 1000 + trial;
@@ -81,7 +80,7 @@ TEST(codec, roundtrip) {
 }
 
 // The tiled solver must reproduce midsolve_internal exactly
-TEST(tiled, matches_midsolve) {
+TEST(matches_midsolve) {
   Random random(1234);
   const auto workspace = midsolve_workspace(18);
   for (const int trial : range(12)) {
@@ -108,7 +107,7 @@ TEST(tiled, matches_midsolve) {
 }
 
 // midsolve_tiled should agree with midsolve at the values level too
-TEST(tiled, values) {
+TEST(values) {
   Random random(99);
   const auto workspace = midsolve_workspace(18);
   for (const int trial : range(4)) {
@@ -125,7 +124,7 @@ TEST(tiled, values) {
 // A 17 stone solve must give the values of all 19*8 = 152 children after placing and rotating, matching
 // per placement 18 stone midsolves.  The board is a real 17 stone position from user traffic.  Each board
 // costs 19 dense 18 stone solves (about 40 s), so CI checks one; tiled_bench --check covers more.
-TEST(tiled, children17) {
+TEST(children17) {
   const auto workspace = midsolve_workspace(18);
   for (const raw_t raw : {raw_t(108387709992836170ull)}) {
     const auto board = high_board_t::from_raw(raw);

@@ -1,6 +1,6 @@
 // Checks of the simd.h helpers against plain lane by lane code
 //
-// Shared by simd_test (gtest, natively and with PENTAGO_FORCE_SCALAR) and js_test (wasm under node),
+// Shared by simd_test (natively and with PENTAGO_FORCE_SCALAR) and js_test (wasm under node),
 // so every target's branch of every helper gets run.  Inputs are exhaustive wherever the space is
 // small enough (every byte value in every lane, every mask, every table index pattern, every 16 bit
 // value for one argument of a product), and edge values plus random ones otherwise.  Each failed check

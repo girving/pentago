@@ -1,7 +1,7 @@
 #!/bin/bash
-# Build the freestanding wasm binaries.  Run by the //web/client:wasm genrule
-# with the workspace root as the current directory:
-#   build-wasm <mid.wasm out> <tests.wasm out> <bindir with generated tables>
+# Build the freestanding wasm binaries.  Run by meson.build with the build
+# directory, which holds the generated tables, as the current directory:
+#   build-wasm <mid.wasm out> <tests.wasm out> <depfile out>
 #
 # mid.wasm imports a shared memory, so one module serves every solve: single threaded ones run on a
 # fresh shared memory of their own, and the tiled solver's helper workers instantiate it on the same
@@ -12,7 +12,8 @@
 set -e
 mid_out="$1"
 tests_out="$2"
-bindir="$3"
+depfile="$3"
+root="$(dirname "$0")/../.."
 
 # Homebrew ships wasm-ld in the separate lld formula; on Linux both clang and
 # wasm-ld live in PATH (e.g., /usr/bin on Ubuntu)
@@ -43,7 +44,8 @@ common=(
   -Wall -Werror -fcolor-diagnostics -ferror-limit=0
   -Wl,--stack-first -Wl,-z,stack-size=$[3 << 20]
   -Wl,--export=__heap_base
-  -isystem third_party/freestanding -I. -I"$bindir"
+  -isystem "$root/third_party/freestanding" -I"$root" -I.
+  -ffile-prefix-map="$root/"=  # Asserts include __FILE__, so keep paths short and independent of root
 )
 build () {
   # The importing JavaScript picks the actual maximum (mid_sync.js), up to the 4 GB wasm32 limit
@@ -56,17 +58,22 @@ build () {
 }
 
 mid_srcs=(
-  pentago/mid/{halfsuper,midengine,codec,tiled}.cc
-  pentago/cascade/{cascade,halfengine,tie}.cc
-  pentago/high/board.cc
-  pentago/utility/wasm_alloc.cc
-  third_party/freestanding/cstring.cc
+  "$root"/pentago/mid/{halfsuper,midengine,codec,tiled}.cc
+  "$root"/pentago/cascade/{cascade,halfengine,tie}.cc
+  "$root"/pentago/high/board.cc
+  "$root"/pentago/utility/wasm_alloc.cc
+  "$root"/third_party/freestanding/cstring.cc
+)
+tests_srcs=(
+  "$root"/pentago/mid/js_test.cc
+  "$root"/pentago/utility/wasm_alloc.cc
+  "$root"/third_party/freestanding/cstring.cc
 )
 build "$mid_out" \
   -Wl,--export={malloc,midsolve,midsolve_tiled,midsolve_tiled_worker,cascade_children} "${mid_srcs[@]}"
 
 build "$tests_out" \
-  -Wl,--export={malloc,sqr_test,sum_test,simd_test,die_test,int64_test} \
-  pentago/mid/js_test.cc \
-  pentago/utility/wasm_alloc.cc \
-  third_party/freestanding/cstring.cc
+  -Wl,--export={malloc,sqr_test,sum_test,simd_test,die_test,int64_test} "${tests_srcs[@]}"
+
+# List every file read, so that ninja knows when to rebuild
+$clang "${common[@]}" -Wno-unused-command-line-argument -M -MT "$mid_out" "${mid_srcs[@]}" "${tests_srcs[@]}" > "$depfile"

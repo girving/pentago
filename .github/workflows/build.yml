@@ -6,9 +6,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Install MPI, clang, and lld (for wasm)
-        run: sudo apt-get update && sudo apt-get install -y libopenmpi-dev clang lld
+      - name: Install meson, libraries, MPI, and clang and lld (for wasm)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson pkg-config zlib1g-dev liblzma-dev libcurl4-openssl-dev libssl-dev \
+            libopenmpi-dev clang lld
+      - name: Setup
+        run: |
+          meson setup build/release
+          meson test -C build/release --list | grep mpi  # MPI is optional, but not here
       - name: Build
-        run: bazel build -c opt --copt=-march=native ...
+        run: meson compile -C build/release
       - name: Test
-        run: bazel test -c opt --copt=-march=native --test_output=errors ...
+        run: meson test -C build/release --print-errorlogs

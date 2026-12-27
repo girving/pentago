@@ -36,35 +36,39 @@ in paper form.
 
 The code is C++, with node.js for the backend server.  The main dependencies are
 
-* [bazel](https://bazel.build): Build system
-* [mpi](http://en.wikipedia.org/wiki/Message_Passing_Interface): OpenMPI, MPICH2, etc.
+* [meson](https://mesonbuild.com): Build system
+* zlib, liblzma, libcurl, and libcrypto: System libraries, found with pkg-config
+* [mpi](http://en.wikipedia.org/wiki/Message_Passing_Interface): OpenMPI, MPICH2, etc.  Optional.
 * [node.js >= 8.9](http://nodejs.org): Asynchronous javascript framework
 
-Bazel handles a few extra dependencies automatically (see `MODULE.bazel` for details).
+Meson downloads a few extra dependencies the first time it runs, at the versions pinned in
+`subprojects/*.wrap`.  After that builds work offline.
 
 ### Installation
 
 On Mac:
 
-    brew install bazel openmpi node llvm
+    brew install meson pkgconf xz openssl openmpi node llvm lld
 
 On Ubuntu:
 
-    sudo apt-get install libopenmpi-dev
+    sudo apt-get install meson pkg-config zlib1g-dev liblzma-dev libcurl4-openssl-dev libssl-dev \
+        libopenmpi-dev nodejs clang lld
 
 Then build and test:
 
-    # Build and test C++
-    bazel test -c opt --copt=-march=native ...
+    # Build and test C++ and the web client
+    ./setup                       # Configure build/{debug,release}
+    meson compile -C build/release
+    meson test -C build/release
 
     # Build and test node.js server
     cd web/server
-    npm install
-    node unit.js all
+    make test-all
 
-    # Build frontend webpage
+    # Serve the frontend webpage locally
     cd web/client
-    make public
+    ./serve
 
 ### Website
 
@@ -78,10 +82,7 @@ talks to a node.js Google Cloud Function.  To test and deploy the server:
 To deploy the client:
 
     cd pentago/web/client
-    npm install
-    make
-    (cd src && node unit.js)
-    npm run deploy
+    ./deploy
 
     # If there is an error like 'resolving hosting target of a site with no site name...', do
     firebase logout

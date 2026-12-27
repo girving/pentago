@@ -6,7 +6,6 @@
 #include "pentago/utility/thread.h"
 #include "pentago/utility/log.h"
 #include "pentago/utility/temporary.h"
-#include "gtest/gtest.h"
 #include "pentago/utility/test_assert.h"
 #include <unordered_map>
 namespace pentago {
@@ -15,7 +14,7 @@ namespace {
 using std::make_shared;
 using std::unordered_map;
 
-TEST(supertensor, supertensor) {
+TEST(supertensor) {
   init_threads(-1,-1);
 
   // Choose tiny parameters

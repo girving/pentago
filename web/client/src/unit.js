@@ -3,7 +3,7 @@
 
 import { parse_board } from './board.js'
 import { strict as assert } from 'assert'
-import { readFileSync, writeFileSync } from 'fs'
+import { readFileSync } from 'fs'
 import { cascade, midsolve, midsolve_tiled, instantiate } from './mid_sync.js'
 import all_games from './games.js'
 import pending from './pending.js'
@@ -76,7 +76,7 @@ async function test_site() {
   for (const h of config.hosting.headers.find(h => h.source == '**').headers)
     headers[h.key] = h.value
   assert.deepEqual(headers, isolation)
-  // Scripts and wasm are loaded under ?v=<hash of all of them> (see BUILD.bazel), so they can be cached
+  // Scripts and wasm are loaded under ?v=<hash of all of them> (see meson.build), so they can be cached
   // for a year; pages keep the default short cache, and a reload fetches the latest
   const long = config.hosting.headers.find(h => h.headers.some(k => /max-age=31536000/.test(k.value)))
   assert.equal(long.source, '**/*.@(js|wasm)')
@@ -84,7 +84,7 @@ async function test_site() {
   const serve = readFileSync('../serve', 'utf8')
   for (const [k, v] of Object.entries(isolation))
     assert(serve.includes(`"${k}", "${v}"`), k)
-  const staged = readFileSync('../stage', 'utf8').match(/public\/\{([^}]*)\}/)[1].split(',')
+  const staged = readFileSync('../stage', 'utf8').match(/client\/\{([^}]*)\}/)[1].split(',')
   const loaded = new Set()
   for (const src of ['app.js', 'mid_sync.js', 'mid_worker.js'])
     for (const [, f] of readFileSync(src, 'utf8').matchAll(/'([\w-]+\.(?:wasm|js))'/g))
@@ -160,15 +160,13 @@ const list_moves = b =>
   b.middle ? [0, 1].flatMap(x => [0, 1].flatMap(y => [-1, 1].map(d => b.rotate(x, y, d))))
            : [...Array(36).keys()].flatMap(s => b.grid[s] ? [] : [b.place(s / 6 | 0, s % 6)])
 
-// Bazel test sharding: each expensive work unit (a wasm midsolve) is dealt
+// Test sharding: each expensive work unit (a wasm midsolve) is dealt
 // round-robin to shards, which run as parallel processes.  Ticket order is
 // deterministic across shards because tickets are taken synchronously, and
-// cheap tests run on every shard.  Without bazel (plain node unit.js) there
+// cheap tests run on every shard.  Without shards (plain node unit.js) there
 // is one shard and everything runs.
 const shards = +process.env.TEST_TOTAL_SHARDS || 1
 const shard = +process.env.TEST_SHARD_INDEX || 0
-if (process.env.TEST_SHARD_STATUS_FILE)  // Tell bazel we support sharding
-  writeFileSync(process.env.TEST_SHARD_STATUS_FILE, '')
 let ticket = 0
 const mine = () => ticket++ % shards == shard
 

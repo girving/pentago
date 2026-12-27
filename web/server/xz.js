@@ -1,7 +1,7 @@
 // xz (LZMA2) decompression via WebAssembly
 //
-// xz.wasm is liblzma's decoder compiled freestanding by bazel (//web/server:xz_wasm, built from
-// xz/xz.c by ./build-wasm).  `make xz.wasm` copies it next to this file, and ./deploy ships it.
+// xz.wasm is liblzma's decoder compiled freestanding by meson (from xz/xz.c by
+// ./build-wasm).  `make xz.wasm` copies it next to this file, and ./deploy ships it.
 
 'use strict'
 const fs = require('fs')
@@ -26,7 +26,7 @@ let code
 try {
   code = fs.readFileSync(wasm_path)
 } catch (e) {
-  throw Error(wasm_path + " is missing: build it with 'make xz.wasm' (bazel build //web/server:xz_wasm)")
+  throw Error(wasm_path + " is missing: build it with 'make xz.wasm'")
 }
 const {memory, xz_alloc, xz_reset, xz_decompress} = new WebAssembly.Instance(new WebAssembly.Module(code), {}).exports
 

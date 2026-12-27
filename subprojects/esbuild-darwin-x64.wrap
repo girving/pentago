@@ -1,0 +1,7 @@
+[wrap-file]
+directory = esbuild-darwin-x64-0.25.5
+lead_directory_missing = true
+source_url = https://registry.npmjs.org/@esbuild/darwin-x64/-/darwin-x64-0.25.5.tgz
+source_filename = esbuild-darwin-x64-0.25.5.tgz
+source_hash = d2890be89bd7e322cd83e1665516d3c71b0ac3952655cb27076eddb621a4af24
+patch_directory = esbuild

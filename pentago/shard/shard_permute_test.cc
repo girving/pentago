@@ -6,7 +6,6 @@
 #include "pentago/utility/random.h"
 #include "pentago/utility/range.h"
 #include "pentago/utility/test_assert.h"
-#include "gtest/gtest.h"
 #include <unordered_set>
 namespace pentago {
 namespace {
@@ -14,7 +13,7 @@ namespace {
 using std::unordered_set;
 
 // Verify hardcoded n and k values match shard_mapping_t(slice).total()
-TEST(shard_permute, constants_match) {
+TEST(constants_match) {
   for (const int s : range(19)) {
     const shard_mapping_t m(s);
     const auto& c = permute_constants[s];
@@ -33,7 +32,7 @@ TEST(shard_permute, constants_match) {
 }
 
 // Exhaustive roundtrip for small slices: forward(inverse(x)) == x and inverse(forward(x)) == x
-TEST(shard_permute, exhaustive_roundtrip) {
+TEST(exhaustive_roundtrip) {
   for (const int s : range(5)) {
     const shard_permute_t p(s);
     const uint64_t n = permute_constants[s].n;
@@ -49,7 +48,7 @@ TEST(shard_permute, exhaustive_roundtrip) {
 
 // forward8 and inverse8 against forward and inverse on every value of slices up to 7 (144M values; slice
 // 8 would take 9 s here and much longer on CI), in every lane
-TEST(shard_permute, exhaustive_simd) {
+TEST(exhaustive_simd) {
   for (const int s : range(8)) {
     const shard_permute_t p(s);
     const uint64_t n = permute_constants[s].n;
@@ -69,7 +68,7 @@ TEST(shard_permute, exhaustive_simd) {
 }
 
 // Exhaustive bijection for small slices: all forward(x) values are distinct
-TEST(shard_permute, exhaustive_bijection) {
+TEST(exhaustive_bijection) {
   for (const int s : range(5)) {
     const shard_permute_t p(s);
     const uint64_t n = permute_constants[s].n;
@@ -85,7 +84,7 @@ TEST(shard_permute, exhaustive_bijection) {
 }
 
 // Sample roundtrip for larger slices
-TEST(shard_permute, sample_roundtrip) {
+TEST(sample_roundtrip) {
   Random random(uint128_t(0x243f6a8885a308d3));
   for (const int s : range(5, 19)) {
     const shard_permute_t p(s);
@@ -106,7 +105,7 @@ TEST(shard_permute, sample_roundtrip) {
 // across the output space.  For slices with high L/H overlap the scatter is
 // random-quality (chi2≈15).  Low-overlap slices have higher chi2 but still adequate
 // for ML training with large batch sizes.
-TEST(shard_permute, chi_squared_buckets) {
+TEST(chi_squared_buckets) {
   Random random(uint128_t(0x3c6ef372fe94f82b));
   const int bins = 16;
   const int block = 256;
@@ -147,7 +146,7 @@ TEST(shard_permute, chi_squared_buckets) {
 // so a batch of 256 should contain ~256 distinct positions (no collisions).
 // Even with a poor permutation, collisions require two rotations of the same position
 // to land in the same shard AND be adjacent within that shard, which is very unlikely.
-TEST(shard_permute, batch_diversity) {
+TEST(batch_diversity) {
   Random random(uint128_t(0x3c6ef372fe94f82b));
   const int batch_size = 256;
   const int total_shards = 131072;  // realistic shard count
@@ -200,7 +199,7 @@ TEST(shard_permute, batch_diversity) {
 // Mean displacement: for a random permutation on [0, m), E[|forward(x) - x|] = m/3.
 // Exhaustive for small slices, sampled for large ones. Low-overlap slices may have
 // lower displacement since some values are identity-mapped by both windows.
-TEST(shard_permute, mean_displacement) {
+TEST(mean_displacement) {
   Random random(uint128_t(0xd1310ba698dfb5ac));
   for (const int s : range(19)) {
     const shard_permute_t p(s);
@@ -249,7 +248,7 @@ static void check_inverse8(const shard_permute_t& p, const uint64_t yv[8]) {
 }
 
 // Verify SIMD forward8/inverse8 match scalar
-TEST(shard_permute, simd_forward_matches_scalar) {
+TEST(simd_forward_matches_scalar) {
   Random random(uint128_t(0x6a09e667bb67ae85));
   for (const int s : range(19)) {
     const shard_permute_t p(s);
@@ -293,7 +292,7 @@ TEST(shard_permute, simd_forward_matches_scalar) {
   }
 }
 
-TEST(shard_permute, simd_inverse_matches_scalar) {
+TEST(simd_inverse_matches_scalar) {
   Random random(uint128_t(0xbb67ae856a09e667));
   for (const int s : range(19)) {
     const shard_permute_t p(s);
@@ -326,7 +325,7 @@ TEST(shard_permute, simd_inverse_matches_scalar) {
 }
 // Fixed-output determinism: known inputs → known outputs, catches platform differences.
 // Generated from slices 0, 9, 18 with specific inputs.
-TEST(shard_permute, determinism) {
+TEST(determinism) {
   // Slice 0 (n=256, k=8): forward and inverse of selected values
   {
     const shard_permute_t p(0);

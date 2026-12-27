@@ -3,7 +3,7 @@
 .gitignore
 node_modules
 deploy
-BUILD.bazel
+meson.build
 Makefile
 build-wasm
 xz/

@@ -14,7 +14,6 @@
 #include "pentago/utility/char_view.h"
 #include "pentago/utility/curry.h"
 #include "pentago/utility/arange.h"
-#include "gtest/gtest.h"
 #include "pentago/utility/test_assert.h"
 #include <unordered_set>
 
@@ -77,7 +76,7 @@ void partition_test(const partition_t& partition) {
     ASSERT_TRUE(contains(block_info, make_tuple(block.section,block.block)));
 }
 
-TEST(end, partition) {
+TEST(partition) {
   Random random(7);
   init_threads(-1, -1);
   vector<shared_ptr<const sections_t>> slices;
@@ -107,7 +106,7 @@ TEST(end, partition) {
   }
 }
 
-TEST(end, simple_partition) {
+TEST(simple_partition) {
   init_threads(-1, -1);
   const int stones = 24;
   const uint64_t total = 1921672470396,
@@ -217,7 +216,7 @@ TEST(end, simple_partition) {
   ASSERT_TRUE(3.9<ratio && ratio<4);
 }
 
-TEST(end, counts) {
+TEST(counts) {
   init_threads(-1, -1);
   for (const int slice : range(5)) {
     Scope scope(tfm::format("counting slice %d", slice));
@@ -282,11 +281,11 @@ void test_fast_compress(const bool local) {
   }
 }
 
-TEST(end, fast_compress) {
+TEST(fast_compress) {
   test_fast_compress(false);
 }
 
-TEST(end, local_fast_compress) {
+TEST(local_fast_compress) {
   test_fast_compress(true);
 }
 
@@ -387,7 +386,7 @@ struct thrasher_t {
   }
 };
 
-TEST(end, compacting_store) {
+TEST(compacting_store) {
   init_threads(-1, -1);
   thrasher_t();
 }

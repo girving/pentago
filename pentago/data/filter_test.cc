@@ -1,7 +1,7 @@
 #include "pentago/data/filter.h"
 #include "pentago/utility/ceil_div.h"
 #include "pentago/utility/range.h"
-#include "gtest/gtest.h"
+#include "pentago/utility/tests.h"
 namespace pentago {
 namespace {
 
@@ -15,7 +15,7 @@ Array<Vector<super_t,2>> random_supers(Random& random, const int n) {
   return data;
 }
 
-TEST(filter, interleave) {
+TEST(interleave) {
   Random random(8428121);
   for (int i = 0; i < 10; i++) {
     const auto src = random_supers(random, random.uniform(1000, 1200));
@@ -28,7 +28,7 @@ TEST(filter, interleave) {
 
 // interleave_super against its bit layout: bit k of s[0] goes to bit 2k%256 of result k/128, and bit k
 // of s[1] to the bit after it.  Every single input bit, then random inputs, and uninterleave inverts it.
-TEST(filter, interleave_bits) {
+TEST(interleave_bits) {
   const auto bit = [](const super_t s, const int r) { return bool(s.v[r >> 6] >> (r & 63) & 1); };
   const auto check = [&bit](const Vector<super_t,2>& s) {
     const auto t = interleave_super(s);
@@ -48,7 +48,7 @@ TEST(filter, interleave_bits) {
     check(vec(random_super(random), random_super(random)));
 }
 
-TEST(filter, compact) {
+TEST(compact) {
   Random random(8428123);
   for (int i = 0; i < 10; i++) {
     const auto src = random_supers(random, random.uniform(1000, 1200));
@@ -59,7 +59,7 @@ TEST(filter, compact) {
   }
 }
 
-TEST(filter, wavelet) {
+TEST(wavelet) {
   Random random(9847224);
   for (const int s0 : {3, 8}) {
     for (const int s1 : {3, 8}) {

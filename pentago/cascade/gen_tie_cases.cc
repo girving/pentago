@@ -1,6 +1,6 @@
 // Generate the stored positions and exact values for tie_test.cc
 //
-// usage: bazel run -c opt //pentago/cascade:gen_tie_cases 2>/dev/null | grep -v "^(peak"
+// usage: build/release/gen_tie_cases 2>/dev/null | grep -v "^(peak"
 //
 // Prints C++ initializers for three tables of {raw board, value for the player to move}:
 //   sound_cases: random and sensible-play boards at every slice 18-35 (claims must be sound)

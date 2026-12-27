@@ -4,7 +4,6 @@
 #include "pentago/utility/array.h"
 #include "pentago/utility/range.h"
 #include "pentago/utility/test_assert.h"
-#include "gtest/gtest.h"
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -15,7 +14,7 @@ using std::atomic;
 using std::chrono::milliseconds;
 
 // Every index in [0, n) is visited exactly once
-TEST(parallel_for, coverage) {
+TEST(coverage) {
   for (const int threads : {1, 2, 8}) {
     for (const size_t n : {0u, 1u, 7u, 100u, 1000u}) {
       vector<atomic<int>> counts(n);
@@ -30,7 +29,7 @@ TEST(parallel_for, coverage) {
 }
 
 // Indices are permuted (not sequential) for n > 1
-TEST(parallel_for, shuffled) {
+TEST(shuffled) {
   const size_t n = 100;
   Array<size_t> order(int(n), uninit);
   atomic<int> pos(0);
@@ -44,7 +43,7 @@ TEST(parallel_for, shuffled) {
 }
 
 // Every index is processed exactly once, with io result passed to compute
-TEST(overlapped_parallel_for, coverage) {
+TEST(overlapped_coverage) {
   for (const int threads : {1, 2, 8}) {
     for (const size_t n : {0u, 1u, 7u, 100u}) {
       vector<atomic<int>> io_counts(n), compute_counts(n);
@@ -68,7 +67,7 @@ TEST(overlapped_parallel_for, coverage) {
 }
 
 // I/O and compute actually overlap: while compute is sleeping, I/O proceeds
-TEST(overlapped_parallel_for, overlap) {
+TEST(overlap) {
   const int threads = 4;
   const size_t n = 8;
   atomic<int> active_io(0), max_concurrent_io(0);

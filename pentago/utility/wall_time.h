@@ -18,6 +18,10 @@ struct wall_time_t {
     return 1e-6*us;
   }
 
+  double milliseconds() const {
+    return 1e-3*us;
+  }
+
   explicit operator bool() const {
     return us!=0;
   }

@@ -5,7 +5,6 @@
 #include "pentago/cascade/cascade.h"
 #include "pentago/mid/tiled.h"
 #include "pentago/utility/test_assert.h"
-#include "gtest/gtest.h"
 namespace pentago {
 namespace {
 
@@ -38,7 +37,7 @@ bool check(cascade_t& cascade, const high_board_t board, const unordered_map<raw
   return true;
 }
 
-TEST(children17, matches_tiled) {
+TEST(matches_tiled) {
   cascade_t fast;  // Default options, as in the web client
   cascade_options_t options;
   options.max_dense = 19;

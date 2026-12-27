@@ -18,7 +18,7 @@
 #include "pentago/utility/random.h"
 #include "pentago/utility/range.h"
 #include "pentago/utility/wall_time.h"
-#include "gtest/gtest.h"
+#include "pentago/utility/tests.h"
 namespace pentago {
 namespace {
 
@@ -37,7 +37,7 @@ template<class F> static double time_per_call(F&& f) {
   return best;
 }
 
-TEST(super_bench, ops) {
+TEST(ops) {
   Random random(1234);
   Array<super_t> supers(n);
   Array<side_t> sides(n);

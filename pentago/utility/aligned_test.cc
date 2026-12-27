@@ -1,14 +1,14 @@
 #include "pentago/utility/aligned.h"
 #include "pentago/utility/char_view.h"
 #include "pentago/utility/debug.h"
-#include "gtest/gtest.h"
+#include "pentago/utility/tests.h"
 #include <vector>
 namespace pentago {
 
 using std::vector;
 
 // Most useful when run under valgrind to test for leaks
-TEST(aligned_test, aligned) {
+TEST(aligned) {
   // Check empty buffer
   struct large_t { char data[64]; };
   aligned_buffer<large_t>(0);

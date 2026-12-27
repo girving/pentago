@@ -1,0 +1,7 @@
+#!/bin/bash
+# Configure build/{debug,release}, wiping build/
+
+cd "${0%/*}"  # Change to script directory
+rm -rf build
+meson setup build/debug --buildtype=debug --optimization=0 &&
+meson setup build/release

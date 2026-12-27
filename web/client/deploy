@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build with bazel and deploy to firebase hosting
+# Build with meson and deploy to firebase hosting
 
 set -e
 cd "$(dirname "$0")"

@@ -1,1 +1,1 @@
-../../../../bazel-bin/pentago/base/gen/halfsuper_wins.h
+../../../../build/release/pentago/base/gen/halfsuper_wins.h

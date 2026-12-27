@@ -5,7 +5,7 @@
 #include "pentago/utility/thread.h"
 #include "pentago/utility/threefry.h"
 #include "pentago/utility/uint128.h"
-#include "gtest/gtest.h"
+#include "pentago/utility/tests.h"
 #include <mutex>
 namespace pentago {
 
@@ -23,7 +23,7 @@ static void add_noise(Array<uint128_t> data, int key, std::mutex* mutex, spinloc
     threads_schedule(IO, curry(add_noise, data, key+1, mutex, spinlock));
 }
 
-TEST(thread, pool) {
+TEST(pool) {
   init_threads(-1, -1);
   
   // Compute answers in serial

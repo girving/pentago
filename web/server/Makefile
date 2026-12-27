@@ -1,18 +1,17 @@
-# The server is plain Node.js except for xz.wasm, the WebAssembly xz decoder that bazel builds
-# from liblzma (see BUILD.bazel).  Tests and ./deploy both need it.
+# The server is plain Node.js except for xz.wasm, the WebAssembly xz decoder that meson builds
+# from liblzma (see meson.build).  Tests and ./deploy both need it.
 
-BAZEL ?= bazel
+BUILD = ../../build/release
 
 all: test
 
 .PHONY: all test test-all FORCE
 
-# Always ask bazel, which knows the real dependencies (liblzma's sources included) and is
-# quick when nothing has changed
+# Always ask meson, which knows the real dependencies and is quick when nothing has changed
 xz.wasm: FORCE
-	$(BAZEL) build //web/server:xz_wasm
-	cp -f "$$($(BAZEL) info bazel-bin)/web/server/xz.wasm" $@
-	chmod u+w,-x $@
+	[ -e $(BUILD)/build.ninja ] || meson setup $(BUILD) ../..
+	meson compile -C $(BUILD) xz_wasm
+	cp -f $(BUILD)/web/server/xz.wasm $@
 
 # Offline tests
 test: xz.wasm

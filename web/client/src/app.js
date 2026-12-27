@@ -35,7 +35,7 @@ let worker = null
 const worker_cbs = []
 const local_threads = () =>
   typeof SharedArrayBuffer == 'undefined' ? 1 : Math.max(1, Math.min(8, navigator.hardwareConcurrency || 2))
-// The ?v=<hash> this script was loaded with, passed on to the files it loads (see BUILD.bazel)
+// The ?v=<hash> this script was loaded with, passed on to the files it loads (see meson.build)
 const version = new URL(import.meta.url).search
 function start_helper(data, port) {
   const h = new Worker(new URL('mid_helper.js' + version, import.meta.url), {type: 'module'})

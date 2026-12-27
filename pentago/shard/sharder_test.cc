@@ -1,4 +1,6 @@
 // Sharder integration test: run the sharder on small data, verify output
+//
+// Runs from the source root, since it reads data/.  meson.build defines the paths SHARDER and ITERATE.
 
 #include "pentago/base/all_boards.h"
 #include "pentago/base/superscore.h"
@@ -11,7 +13,6 @@
 #include "pentago/utility/temporary.h"
 #include "pentago/utility/test_assert.h"
 #include "pentago/utility/thread.h"
-#include "gtest/gtest.h"
 #include <algorithm>
 #include <unordered_map>
 namespace pentago {
@@ -94,19 +95,19 @@ static void verify_shards(const int max_slice, const int total_shards,
 }
 
 // Full run: all shards, single batch
-TEST(sharder, roundtrip) {
+TEST(roundtrip) {
   init_threads(-1, -1);
   const int max_slice = 5;
   const int total_shards = 32;
 
   tempdir_t tmp("sharder");
-  run(tfm::format("pentago/shard/sharder --max-slice %d --shards %d data %s",
-                   max_slice, total_shards, tmp.path));
+  run(tfm::format("%s --max-slice %d --shards %d data %s",
+                   SHARDER, max_slice, total_shards, tmp.path));
   verify_shards(max_slice, total_shards, range(total_shards), tmp.path);
 }
 
 // Split range + tiny memory to force multiple batches
-TEST(sharder, batched_range) {
+TEST(batched_range) {
   init_threads(-1, -1);
   const int max_slice = 4;
   const int total_shards = 16;
@@ -114,28 +115,28 @@ TEST(sharder, batched_range) {
   tempdir_t tmp("sharder-batched");
 
   // Run two halves with --range, and --memory small enough to force >1 batch
-  run(tfm::format("pentago/shard/sharder --max-slice %d --shards %d --range :8 --memory 0.00005 data %s",
-                   max_slice, total_shards, tmp.path));
-  run(tfm::format("pentago/shard/sharder --max-slice %d --shards %d --range 8: --memory 0.00005 data %s",
-                   max_slice, total_shards, tmp.path));
+  run(tfm::format("%s --max-slice %d --shards %d --range :8 --memory 0.00005 data %s",
+                   SHARDER, max_slice, total_shards, tmp.path));
+  run(tfm::format("%s --max-slice %d --shards %d --range 8: --memory 0.00005 data %s",
+                   SHARDER, max_slice, total_shards, tmp.path));
   verify_shards(max_slice, total_shards, range(total_shards), tmp.path);
 }
 
 // Dry-run: run with --dry-run=0.5 and verify output is strictly smaller than full run
-TEST(sharder, dry_run) {
+TEST(dry_run) {
   init_threads(-1, -1);
   const int max_slice = 5;
   const int total_shards = 32;
 
   // Full run
   tempdir_t full("sharder-full");
-  run(tfm::format("pentago/shard/sharder --max-slice %d --shards %d data %s",
-                   max_slice, total_shards, full.path));
+  run(tfm::format("%s --max-slice %d --shards %d data %s",
+                   SHARDER, max_slice, total_shards, full.path));
 
   // Dry run at 50%
   tempdir_t dry("sharder-dry");
-  run(tfm::format("pentago/shard/sharder --max-slice %d --shards %d --dry-run 0.5 data %s",
-                   max_slice, total_shards, dry.path));
+  run(tfm::format("%s --max-slice %d --shards %d --dry-run 0.5 data %s",
+                   SHARDER, max_slice, total_shards, dry.path));
 
   // Compare: dry-run should write fewer shards and less data
   int full_files = 0, dry_files = 0;
@@ -187,27 +188,25 @@ static const unordered_map<board_t, int> server_values = {{4540,1},{13387,0},{13
 
 // Shard iterator tests
 
-class shard_iterator_test : public ::testing::Test {
-protected:
-  static void SetUpTestSuite() {
-    init_threads(-1, -1);
-    dir_.reset(new tempdir_t("iter"));
-    run(tfm::format("pentago/shard/sharder --max-slice %d --shards %d data %s",
-                     max_slice, total_shards, dir_->path));
-  }
-  static void TearDownTestSuite() {
-    dir_.reset();
-  }
-  static constexpr int max_slice = 5;
-  static constexpr int total_shards = 32;
-  static unique_ptr<tempdir_t> dir_;
-};
-unique_ptr<tempdir_t> shard_iterator_test::dir_;
+static constexpr int max_slice = 5;
+static constexpr int total_shards = 32;
 
-TEST_F(shard_iterator_test, determinism) {
+// Shards shared by the tests below, made by the first one to run
+static const string& iterator_dir() {
+  static const tempdir_t dir("iter");
+  static const bool made = []() {
+    init_threads(-1, -1);
+    run(tfm::format("%s --max-slice %d --shards %d data %s", SHARDER, max_slice, total_shards, dir.path));
+    return true;
+  }();
+  (void)made;
+  return dir.path;
+}
+
+TEST(determinism) {
   const uint128_t seed = 42;
-  shard_iterator_t it1(dir_->path, total_shards, range(0, 3), seed);
-  shard_iterator_t it2(dir_->path, total_shards, range(0, 3), seed);
+  shard_iterator_t it1(iterator_dir(), total_shards, range(0, 3), seed);
+  shard_iterator_t it2(iterator_dir(), total_shards, range(0, 3), seed);
   for (const int i : range(200)) {
     (void)i;
     const auto a = it1.next();
@@ -217,12 +216,12 @@ TEST_F(shard_iterator_test, determinism) {
   }
 }
 
-TEST_F(shard_iterator_test, correctness) {
+TEST(correctness) {
   const int shard_id = 7;
   const uint128_t seed = 123;
 
   // Build expected (board, value) pairs from direct shard decoding
-  const auto path = tfm::format("%s/%s", dir_->path, shard_filename(total_shards, shard_id));
+  const auto path = tfm::format("%s/%s", iterator_dir(), shard_filename(total_shards, shard_id));
   const shard_file_t sf(path);
   vector<board_value_t> expected;
   for (const int s : range(max_slice + 1)) {
@@ -236,7 +235,7 @@ TEST_F(shard_iterator_test, correctness) {
   sort(expected.begin(), expected.end());
 
   // Verify iterator produces the same set
-  shard_iterator_t it(dir_->path, total_shards, range(shard_id, shard_id + 1), seed);
+  shard_iterator_t it(iterator_dir(), total_shards, range(shard_id, shard_id + 1), seed);
   vector<board_value_t> actual;
   actual.reserve(expected.size());
   for (const uint64_t i : range(uint64_t(expected.size()))) {
@@ -256,13 +255,13 @@ TEST_F(shard_iterator_test, correctness) {
   slog("checked %d server-verified boards", int(server_values.size()));
 }
 
-TEST_F(shard_iterator_test, batch_equal) {
+TEST(batch_equal) {
   const uint128_t seed = 456;
   const auto sr = range(0, 2);
   const int n = 53;
 
-  shard_iterator_t it1(dir_->path, total_shards, sr, seed);
-  shard_iterator_t it2(dir_->path, total_shards, sr, seed);
+  shard_iterator_t it1(iterator_dir(), total_shards, sr, seed);
+  shard_iterator_t it2(iterator_dir(), total_shards, sr, seed);
   const Array<board_value_t> batch(n, uninit);
   it2.next_batch(batch);
   for (const int i : range(n)) {
@@ -272,10 +271,10 @@ TEST_F(shard_iterator_test, batch_equal) {
   }
 }
 
-TEST_F(shard_iterator_test, epoch) {
+TEST(epoch) {
   const auto sr = range(3, 5);  // 2 shards
   const uint128_t seed = 789;
-  shard_iterator_t it(dir_->path, total_shards, sr, seed);
+  shard_iterator_t it(iterator_dir(), total_shards, sr, seed);
 
   // Count total entries across all shards in range
   uint64_t total_entries = 0;
@@ -302,7 +301,7 @@ TEST_F(shard_iterator_test, epoch) {
   ASSERT_EQ(epoch1, epoch2);
 }
 
-TEST_F(shard_iterator_test, epoch_limit) {
+TEST(epoch_limit) {
   const auto sr = range(3, 5);  // 2 shards
   const uint128_t seed = 789;
 
@@ -316,7 +315,7 @@ TEST_F(shard_iterator_test, epoch_limit) {
     }
 
   // Epoch-limited iterator should produce exactly total_entries, then stop
-  shard_iterator_t limited(dir_->path, total_shards, sr, seed, 1);
+  shard_iterator_t limited(iterator_dir(), total_shards, sr, seed, 1);
   vector<board_value_t> from_limited;
   from_limited.reserve(total_entries);
   const Array<board_value_t> batch(1000, uninit);
@@ -327,7 +326,7 @@ TEST_F(shard_iterator_test, epoch_limit) {
   PENTAGO_ASSERT_EQ(uint64_t(from_limited.size()), total_entries);
 
   // Unlimited iterator with same seed should produce identical entries
-  shard_iterator_t unlimited(dir_->path, total_shards, sr, seed);
+  shard_iterator_t unlimited(iterator_dir(), total_shards, sr, seed);
   for (const uint64_t i : range(total_entries)) {
     const auto bv = unlimited.next();
     PENTAGO_ASSERT_EQ(from_limited[i].board(), bv.board());
@@ -335,17 +334,17 @@ TEST_F(shard_iterator_test, epoch_limit) {
   }
 }
 
-TEST_F(shard_iterator_test, paths_constructor) {
+TEST(paths_constructor) {
   const auto sr = range(0, 3);
   const uint128_t seed = 123;
 
   // Build paths manually
   vector<string> paths;
   for (const int id : sr)
-    paths.push_back(tfm::format("%s/%s", dir_->path, shard_filename(total_shards, id)));
+    paths.push_back(tfm::format("%s/%s", iterator_dir(), shard_filename(total_shards, id)));
 
   // Both constructors with same seed and epochs=1 should give identical output
-  shard_iterator_t from_dir(dir_->path, total_shards, sr, seed, 1);
+  shard_iterator_t from_dir(iterator_dir(), total_shards, sr, seed, 1);
   shard_iterator_t from_paths(paths, seed, 1);
   const Array<board_value_t> batch1(500, uninit), batch2(500, uninit);
   while (!from_dir.done()) {
@@ -358,21 +357,21 @@ TEST_F(shard_iterator_test, paths_constructor) {
   ASSERT_TRUE(from_paths.done());
 }
 
-TEST_F(shard_iterator_test, iterate_binary) {
+TEST(iterate_binary) {
   const auto sr = range(0, 3);
   const uint128_t seed = 555;
 
   // Build command
   string path_args;
   for (const int id : sr)
-    path_args += tfm::format(" %s/%s", dir_->path, shard_filename(total_shards, id));
+    path_args += tfm::format(" %s/%s", iterator_dir(), shard_filename(total_shards, id));
   const auto cmd = tfm::format(
-      "pentago/shard/iterate --epochs 1 --seed %d%s", int(seed), path_args);
+      "%s --epochs 1 --seed %d%s", ITERATE, int(seed), path_args);
 
   // Read binary output via popen in batches, comparing against direct iterator
   FILE* pipe = popen(cmd.c_str(), "r");
   GEODE_ASSERT(pipe);
-  shard_iterator_t it(dir_->path, total_shards, sr, seed, 1);
+  shard_iterator_t it(iterator_dir(), total_shards, sr, seed, 1);
   static constexpr int batch_size = 1000;
   const Array<board_value_t> from_pipe(batch_size, uninit);
   const Array<board_value_t> from_iter(batch_size, uninit);

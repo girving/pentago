@@ -7,11 +7,10 @@
 #include "pentago/search/supertable.h"
 #include "pentago/utility/random.h"
 #include "pentago/utility/test_assert.h"
-#include "gtest/gtest.h"
 namespace pentago {
 namespace {
 
-TEST(halfengine, closeness) {
+TEST(closeness) {
   Random random(1831);
   for (int i = 0; i < 100000; i++) {
     const board_t board = random_board(random, random.uniform<int>(0, 37));
@@ -20,7 +19,7 @@ TEST(halfengine, closeness) {
   }
 }
 
-TEST(halfengine, wins) {
+TEST(wins) {
   Random random(1832);
   int nonzero = 0;
   for (int i = 0; i < 100000; i++) {
@@ -72,11 +71,11 @@ static void superengine_test(const bool cutoffs) {
   if (cutoffs) PENTAGO_ASSERT_GT(engine.cutoff_hits, 1000u);
 }
 
-TEST(halfengine, superengine) { superengine_test(false); }
-TEST(halfengine, cutoffs) { superengine_test(true); }
+TEST(superengine) { superengine_test(false); }
+TEST(cutoffs) { superengine_test(true); }
 
 // Late boards searched to the end: exact values agree with the superengine
-TEST(halfengine, search) {
+TEST(search) {
   init_supertable(20, false);
   halfengine_t engine(18);
   Random random(11);

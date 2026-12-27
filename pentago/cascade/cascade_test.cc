@@ -8,7 +8,6 @@
 #include "pentago/base/score.h"
 #include "pentago/utility/random.h"
 #include "pentago/utility/test_assert.h"
-#include "gtest/gtest.h"
 namespace pentago {
 namespace {
 
@@ -60,7 +59,7 @@ const cascade_case_t reused_table_cases[] = {
   {217635266476704230ull, 0, 0},
 };
 
-TEST(cascade, reused_table) {
+TEST(reused_table) {
   cascade_t cascade;
   for (const auto& c : reused_table_cases) {
     const auto board = high_board_t::from_raw(c.raw);
@@ -73,7 +72,7 @@ TEST(cascade, reused_table) {
 }
 
 // The full cascade gets every value right
-TEST(cascade, values) {
+TEST(values) {
   cascade_t cascade;
   for (const auto& c : cascade_cases) {
     const auto board = high_board_t::from_raw(c.raw);
@@ -84,7 +83,7 @@ TEST(cascade, values) {
 
 // Each stage on its own: the superengine without a time limit is exact, the tie prover proves the
 // ties it settled, and midsolve agrees everywhere it is cheap
-TEST(cascade, stages) {
+TEST(stages) {
   cascade_t cascade;
   int supers = 0, ties = 0, mids = 0;
   for (const auto& c : cascade_cases) {
@@ -109,7 +108,7 @@ TEST(cascade, stages) {
 }
 
 // With no time for the cheap stages, everything falls through to midsolve
-TEST(cascade, fallback) {
+TEST(fallback) {
   cascade_options_t options;
   options.super_seconds = options.tie_seconds = 0;
   cascade_t cascade(options);
@@ -127,7 +126,7 @@ TEST(cascade, fallback) {
 }
 
 // Placements of a real 17 stone position: the cascade agrees with midsolving every placement
-TEST(cascade, placement) {
+TEST(placement) {
   cascade_t cascade;
   cascade_options_t options;
   options.placement_seconds = 0;
@@ -155,7 +154,7 @@ TEST(cascade, placement) {
 }
 
 // Whole boards: children() matches midsolve's values and order, or gives up
-TEST(cascade, children) {
+TEST(children) {
   Random random(1717);
   cascade_t cascade;
   cascade_options_t options;

@@ -7,7 +7,6 @@
 #include "pentago/search/supertable.h"
 #include "pentago/utility/arange.h"
 #include "pentago/utility/log.h"
-#include "gtest/gtest.h"
 #include "pentago/utility/test_assert.h"
 #include <unordered_set>
 
@@ -80,7 +79,7 @@ void midsolve_internal_test(const high_board_t board) {
   }
 }
 
-TEST(mid, internal) {
+TEST(internal) {
   Random random(5554);
   init_supertable(20, false);
   for (int slice = 36; slice >= 21; slice--) {
@@ -92,7 +91,7 @@ TEST(mid, internal) {
   }
 }
 
-TEST(mid, mid) {
+TEST(mid) {
   Random random(2223);
   init_supertable(20, false);
   const auto workspace = midsolve_workspace(30);
@@ -126,7 +125,7 @@ TEST(mid, mid) {
 }
 
 // Regression test, since I'm paranoid and am about to rewrite the routine in question
-TEST(mid, bottleneck) {
+TEST(bottleneck) {
   const int correct[] = {31855824, 11435424, 4036032, 1387386, 504504, 180180, 62370,
                          23100, 8400, 2940, 1120, 420, 150, 60, 24, 9, 4, 2};
   for (const int slice : range(18, 36))
@@ -171,7 +170,7 @@ super_t random_super_and(Random& random, const int steps) {
   return s;
 }
 
-TEST(mid, half_split_merge) {
+TEST(half_split_merge) {
   const int steps = 1024;
   const bool verbose = false;
   Random random(667731);
@@ -200,7 +199,7 @@ TEST(mid, half_split_merge) {
   }
 }
 
-TEST(mid, half_wins) {
+TEST(half_wins) {
   const int steps = 1 << 20;
   Random random(667731);
   const auto check = [](const side_t side) {
@@ -250,7 +249,7 @@ TEST(mid, half_wins) {
 
 // Show that halfsuper_t is the best we can do: the parity
 // configuration is the limit of rmax applied to a singleton.
-TEST(mid, rmax_limit) {
+TEST(rmax_limit) {
   // Compute limit configuration
   auto s = super_t::singleton(0);
   vector<super_t> seen;
@@ -271,7 +270,7 @@ TEST(mid, rmax_limit) {
           ASSERT_EQ(s(i0, i1, i2, i3), (i0 + i1 + i2 + i3) & 1);
 }
 
-TEST(mid, subsets) {
+TEST(subsets) {
   using pentago::get;
   for (const int n : range(18+1)) {
     for (const int k : range(4)) {
@@ -305,7 +304,7 @@ TEST(mid, subsets) {
   }
 }
 
-TEST(mid, subset_indices) {
+TEST(subset_indices) {
   using pentago::get;
   for (const int n : range(18+1)) {
     for (const int k : range(4)) {
@@ -324,7 +323,7 @@ TEST(mid, subset_indices) {
   }
 }
 
-TEST(mid, cs0ps) {
+TEST(cs0ps) {
   for (const int n : range(18)) {
     for (const int k : range(4)) {
       const auto sets0p = make_sets(n, k);
@@ -370,7 +369,7 @@ static string bin(int n) {
   return s;
 }
 
-TEST(mid, set1_info) {
+TEST(set1_info) {
   Random random(7);
   for (int sample = 0; sample < (1<<17); sample++) {
     // Sample a random call to set1_info_t::commute

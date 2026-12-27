@@ -2,7 +2,7 @@
 #include "pentago/utility/join.h"
 #include "pentago/utility/log.h"
 #include "pentago/utility/temporary.h"
-#include "gtest/gtest.h"
+#include "pentago/utility/tests.h"
 #include <stdlib.h>
 
 namespace pentago {
@@ -24,7 +24,7 @@ void run(const string& cmd) {
 }
 
 void check(const string& dir, const string& options = "") {
-  run(tfm::format("pentago/end/check %s %s", options, dir));
+  run(tfm::format("%s %s %s", CHECK, options, dir));
 }
 
 string mpirun() {
@@ -41,20 +41,20 @@ string mpirun() {
 void write_test(const int slice) {
   tempdir_t tmp("write");
   const auto dir = tfm::format("%s/write-%d", tmp.path, slice);
-  run(tfm::format("%s -n 2 pentago/mpi/endgame-mpi --threads 3 --dir %s --test write-%d",
-                  mpirun(), dir, slice));
+  run(tfm::format("%s -n 2 %s --threads 3 --dir %s --test write-%d",
+                  mpirun(), ENDGAME_MPI, dir, slice));
   check(dir, "--restart");
 }
-TEST(mpi, write_slice3) { write_test(3); }
-TEST(mpi, write_slice4) { write_test(4); }
+TEST(write_slice3) { write_test(3); }
+TEST(write_slice4) { write_test(4); }
 
 // Compute small count slices based on meaningless data
 void meaningless_test(const int slice, const int key, const bool restart = false,
                       const bool extras = false) {
   tempdir_t tmp("meaningless");
   const auto wdir = tfm::format("%s/meangingless-s%d-r%d", tmp.path, slice, key);
-  const auto base = tfm::format("%s -n 2 pentago/mpi/endgame-mpi --threads 3 --save 20 --memory 3G "
-                                "--meaningless %d --randomize %d 00000000", mpirun(), slice, key);
+  const auto base = tfm::format("%s -n 2 %s --threads 3 --save 20 --memory 3G "
+                                "--meaningless %d --randomize %d 00000000", mpirun(), ENDGAME_MPI, slice, key);
   run(tfm::format("%s --dir %s", base, wdir));
   check(wdir);
   if (extras)
@@ -68,10 +68,10 @@ void meaningless_test(const int slice, const int key, const bool restart = false
     check(rdir);
   }
 }
-TEST(mpi, meaningless_simple_slice4) { meaningless_test(4, 0); }
-TEST(mpi, meaningless_simple_slice5) { meaningless_test(5, 0); }
-TEST(mpi, meaningless_random_slice4) { meaningless_test(4, 17, true, true); }
-TEST(mpi, meaningless_random_slice5) { meaningless_test(5, 17, true, true); }
+TEST(meaningless_simple_slice4) { meaningless_test(4, 0); }
+TEST(meaningless_simple_slice5) { meaningless_test(5, 0); }
+TEST(meaningless_random_slice4) { meaningless_test(4, 17, true, true); }
+TEST(meaningless_random_slice5) { meaningless_test(5, 17, true, true); }
 
 }  // namespace
 }  // namespace pentago

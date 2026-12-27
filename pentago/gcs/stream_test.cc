@@ -4,7 +4,6 @@
 #include "pentago/utility/array.h"
 #include "pentago/utility/range.h"
 #include "pentago/utility/test_assert.h"
-#include "gtest/gtest.h"
 #include <atomic>
 #include <thread>
 namespace pentago {
@@ -29,7 +28,7 @@ static fetch_fn_t make_fake_fetch(const int64_t file_size, atomic<int>& fetch_co
   };
 }
 
-TEST(stream, basic) {
+TEST(basic) {
   atomic<int> fetches(0);
   const auto fetch = make_fake_fetch(1000, fetches);
 
@@ -53,7 +52,7 @@ TEST(stream, basic) {
   }
 }
 
-TEST(stream, unsorted_requests) {
+TEST(unsorted_requests) {
   atomic<int> fetches(0);
   const auto fetch = make_fake_fetch(1000, fetches);
 
@@ -74,7 +73,7 @@ TEST(stream, unsorted_requests) {
   ASSERT_FALSE(bool(s.next()));
 }
 
-TEST(stream, request_near_chunk_boundary) {
+TEST(request_near_chunk_boundary) {
   atomic<int> fetches(0);
   const auto fetch = make_fake_fetch(200, fetches);
 
@@ -94,7 +93,7 @@ TEST(stream, request_near_chunk_boundary) {
     PENTAGO_ASSERT_EQ(r1.data[i], fake_byte(60 + i));
 }
 
-TEST(stream, small_file) {
+TEST(small_file) {
   atomic<int> fetches(0);
   // File is smaller than one chunk
   const auto fetch = make_fake_fetch(30, fetches);
@@ -113,7 +112,7 @@ TEST(stream, small_file) {
   ASSERT_FALSE(bool(s.next()));
 }
 
-TEST(stream, many_small_requests) {
+TEST(many_small_requests) {
   atomic<int> fetches(0);
   const auto fetch = make_fake_fetch(500, fetches);
 
@@ -134,7 +133,7 @@ TEST(stream, many_small_requests) {
   ASSERT_FALSE(bool(s.next()));
 }
 
-TEST(stream, concurrent_consumers) {
+TEST(concurrent_consumers) {
   atomic<int> fetches(0);
   const auto fetch = make_fake_fetch(10000, fetches);
 
@@ -161,7 +160,7 @@ TEST(stream, concurrent_consumers) {
   PENTAGO_ASSERT_EQ(consumed.load(), 100);
 }
 
-TEST(stream, backpressure) {
+TEST(backpressure) {
   atomic<int> fetches(0);
   const auto fetch = make_fake_fetch(10000, fetches);
 
@@ -179,7 +178,7 @@ TEST(stream, backpressure) {
   ASSERT_FALSE(bool(s.next()));
 }
 
-TEST(stream, grouping) {
+TEST(grouping) {
   // With chunk_bytes=100, requests spanning 250 bytes should produce 3 groups
   atomic<int> fetches(0);
   const auto fetch = make_fake_fetch(1000, fetches);
@@ -207,7 +206,7 @@ TEST(stream, grouping) {
   PENTAGO_ASSERT_EQ(fetches.load(), 3);
 }
 
-TEST(stream, high_offset) {
+TEST(high_offset) {
   // Requests not starting at offset 0
   atomic<int> fetches(0);
   const auto fetch = make_fake_fetch(10000, fetches);
@@ -224,16 +223,16 @@ TEST(stream, high_offset) {
   ASSERT_FALSE(bool(s.next()));
 }
 
-TEST(stream, overlapping_rejected) {
+TEST(overlapping_rejected) {
   atomic<int> fetches(0);
   const auto fetch = make_fake_fetch(1000, fetches);
 
   // Overlapping requests: [10,20) and [15,25)
   const streamer_t::request_t reqs[] = {{10, 10, 0}, {15, 10, 1}};
-  ASSERT_ANY_THROW(streamer_t(fetch, asarray(reqs), 100, 1000, 1));
+  ASSERT_THROW(streamer_t(fetch, asarray(reqs), 100, 1000, 1), std::exception);
 }
 
-TEST(stream, single_large_request) {
+TEST(single_large_request) {
   // One request that is exactly chunk_bytes
   atomic<int> fetches(0);
   const auto fetch = make_fake_fetch(1000, fetches);
@@ -249,7 +248,7 @@ TEST(stream, single_large_request) {
   ASSERT_FALSE(bool(s.next()));
 }
 
-TEST(stream, empty_requests) {
+TEST(empty_requests) {
   atomic<int> fetches(0);
   const auto fetch = make_fake_fetch(100, fetches);
 
@@ -257,7 +256,7 @@ TEST(stream, empty_requests) {
   ASSERT_FALSE(bool(s.next()));
 }
 
-TEST(stream, early_destruction) {
+TEST(early_destruction) {
   // Simulate dry-run: many requests, but destroy streamer after consuming only a few.
   // Without cancel(), reader threads block in push() and destructor deadlocks on join().
   atomic<int> fetches(0);
@@ -278,7 +277,7 @@ TEST(stream, early_destruction) {
   // Destructor runs here — must not deadlock
 }
 
-TEST(stream, early_destruction_no_consume) {
+TEST(early_destruction_no_consume) {
   // Extreme case: construct streamer but never call next()
   atomic<int> fetches(0);
   const auto fetch = make_fake_fetch(10000, fetches);

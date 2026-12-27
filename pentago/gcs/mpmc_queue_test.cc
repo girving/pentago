@@ -2,7 +2,6 @@
 
 #include "pentago/gcs/mpmc_queue.h"
 #include "pentago/utility/test_assert.h"
-#include "gtest/gtest.h"
 #include <atomic>
 #include <thread>
 namespace pentago {
@@ -20,7 +19,7 @@ struct item_t {
 
 using Q = mpmc_queue_t<item_t>;
 
-TEST(mpmc_queue, basic) {
+TEST(basic) {
   Q q(1000, 3);
   q.push({10, 100});
   q.push({20, 100});
@@ -32,7 +31,7 @@ TEST(mpmc_queue, basic) {
   ASSERT_FALSE(q.pop().has_value());
 }
 
-TEST(mpmc_queue, pop_after_total) {
+TEST(pop_after_total) {
   Q q(1000, 1);
   q.push({1, 10});
   ASSERT_TRUE(q.pop().has_value());
@@ -40,12 +39,12 @@ TEST(mpmc_queue, pop_after_total) {
   ASSERT_FALSE(q.pop().has_value());
 }
 
-TEST(mpmc_queue, zero_items) {
+TEST(zero_items) {
   Q q(1000, 0);
   ASSERT_FALSE(q.pop().has_value());
 }
 
-TEST(mpmc_queue, concurrent_single_producer_single_consumer) {
+TEST(concurrent_single_producer_single_consumer) {
   Q q(500, 100);
 
   thread producer([&]() {
@@ -62,7 +61,7 @@ TEST(mpmc_queue, concurrent_single_producer_single_consumer) {
   producer.join();
 }
 
-TEST(mpmc_queue, backpressure) {
+TEST(backpressure) {
   // 100 bytes max, 50-byte items → at most 2 in queue
   Q q(100, 20);
   atomic<int> produced(0);
@@ -83,7 +82,7 @@ TEST(mpmc_queue, backpressure) {
   producer.join();
 }
 
-TEST(mpmc_queue, multiple_producers) {
+TEST(multiple_producers) {
   Q q(1000, 40);
   atomic<int> next(0);
 
@@ -108,7 +107,7 @@ TEST(mpmc_queue, multiple_producers) {
   for (auto& t : producers) t.join();
 }
 
-TEST(mpmc_queue, multiple_consumers) {
+TEST(multiple_consumers) {
   Q q(10000, 100);
   for (int i = 0; i < 100; i++)
     q.push({i, 10});
@@ -126,7 +125,7 @@ TEST(mpmc_queue, multiple_consumers) {
   PENTAGO_ASSERT_EQ(consumed.load(), 100);
 }
 
-TEST(mpmc_queue, concurrent_producers_and_consumers) {
+TEST(concurrent_producers_and_consumers) {
   Q q(200, 200);
   atomic<int> next_prod(0);
 
@@ -155,7 +154,7 @@ TEST(mpmc_queue, concurrent_producers_and_consumers) {
   PENTAGO_ASSERT_EQ(consumed.load(), 200);
 }
 
-TEST(mpmc_queue, backpressure_with_multiple_producers_and_consumers) {
+TEST(backpressure_with_multiple_producers_and_consumers) {
   Q q(100, 500);
   atomic<int> next_prod(0);
 
@@ -184,7 +183,7 @@ TEST(mpmc_queue, backpressure_with_multiple_producers_and_consumers) {
   PENTAGO_ASSERT_EQ(consumed.load(), 500);
 }
 
-TEST(mpmc_queue, cancel_unblocks_producers) {
+TEST(cancel_unblocks_producers) {
   // Tiny queue: producers will block on push
   Q q(10, 100);
 
@@ -207,7 +206,7 @@ TEST(mpmc_queue, cancel_unblocks_producers) {
   // Producers finished without deadlock — that's the test
 }
 
-TEST(mpmc_queue, cancel_with_concurrent_consumers) {
+TEST(cancel_with_concurrent_consumers) {
   Q q(200, 1000);
   atomic<int> next_prod(0);
 

@@ -10,7 +10,6 @@
 #include "pentago/utility/random.h"
 #include "pentago/utility/range.h"
 #include "pentago/utility/test_assert.h"
-#include "gtest/gtest.h"
 namespace pentago {
 namespace {
 
@@ -88,7 +87,7 @@ template<class F> static void for_inputs(F&& f) {
     }
 }
 
-TEST(halfsuper, representation) {
+TEST(representation) {
   for_inputs([](const halfsuper_t h) {
     // to_full and from_full are inverses, and the full set has only bits of the given parity
     for (const bool parity : {false, true}) {
@@ -100,7 +99,7 @@ TEST(halfsuper, representation) {
   });
 }
 
-TEST(halfsuper, rmax) {
+TEST(rmax) {
   int count = 0;
   for_inputs([&count](const halfsuper_t h) {
     for (const bool parity : {false, true}) {
@@ -114,7 +113,7 @@ TEST(halfsuper, rmax) {
   slog("rmax matches the reference and the two word version on %d inputs", count);
 }
 
-TEST(halfsuper, operations) {
+TEST(operations) {
   Random random(496);
   for_inputs([&random](const halfsuper_t h) {
     const uint64_t a = h.s.x[0], b = h.s.x[1];
@@ -136,7 +135,7 @@ TEST(halfsuper, operations) {
   });
 }
 
-TEST(halfsuper, singletons) {
+TEST(singletons) {
   ASSERT_FALSE(bool(halfsuper_t(0)));
   PENTAGO_ASSERT_EQ(popcount(halfsuper_t(0)), 0);
   PENTAGO_ASSERT_EQ(popcount(~halfsuper_t(0)), 128);

@@ -1,0 +1,7 @@
+[wrap-file]
+directory = esbuild-linux-x64-0.25.5
+lead_directory_missing = true
+source_url = https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.25.5.tgz
+source_filename = esbuild-linux-x64-0.25.5.tgz
+source_hash = 95a928d8187c6f7ad632a3f3bbf01f66dfd5b5adb724b8bfeec5fff73ff2d91a
+patch_directory = esbuild

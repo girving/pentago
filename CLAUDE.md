@@ -4,20 +4,28 @@ A massively parallel solver for the board game Pentago. Results at perfect-penta
 
 ## Build
 
-Use `bin/bazel` which wraps bazelisk with sandbox-friendly cache directories:
+Meson, in the style of ~/mandelbrot: one top level `meson.build` lists every C++ target.
 
-    bin/bazel build -c opt //pentago/...
-    bin/bazel test -c opt //pentago/...
+    ./setup                                   # Configure build/{debug,release} (wipes build/)
+    meson compile -C build/release            # Build everything, wasm and web client included
+    meson test -C build/release               # Run all tests
+    meson test -C build/release tiled         # Run one test binary (tiled_test)
+    build/release/tiled_test name1 name2      # Run specific tests within a binary, from the repo root
 
-Always use `-c opt` for tests — some are slow without optimizations.
+Always test `build/release`: some tests are slow without optimizations. Plain `meson setup <dir>` is also
+a release build (-O2, `NDEBUG`).
 
-Every checkout, git worktrees included, shares `bin/bazel`'s output base (`.cache/bazel`), so a second
-worktree's `bazel-bin` is the same directory: copy a build's binaries out before building elsewhere, or
-an "old vs new" comparison silently runs the new binary twice.
+- System libraries (zlib, liblzma, libcurl, libcrypto, and optionally MPI) come from Homebrew, macOS, or
+  apt. Without MPI, `endgame-mpi` and `mpi_test` are silently left out.
+- tinyformat, random123, snappy, xz's sources (for `xz.wasm`), and esbuild are pinned with checksums in
+  `subprojects/*.wrap`, with their build files in `subprojects/packagefiles`. The first setup downloads
+  them; after that builds work offline. A new worktree can copy `subprojects/packagecache` instead.
+- Meson has no globs: add new `.cc` files to `meson.build` (headers are found automatically).
+- Generated tables are in `build/release/pentago/base/gen`; the only `meson.build` files in
+  subdirectories are there (so the includes work), `web/client`, and `web/server`.
 
-On macOS, when running `bin/bazel` via the Bash tool, always use `dangerouslyDisableSandbox: true`. Claude Code's `permissions.allow` doesn't bypass the OS-level macOS sandbox (`sandbox-exec`), which blocks Bazel from writing to its output base and binding to localhost.
-
-In Claude remote containers (claude.ai/code), run `bin/sandbox-setup` once first: it installs bazelisk, clang/lld, and MPI, and routes bazel around download hosts the container's network proxy blocks. After that `bin/bazel` works normally.
+In Claude remote containers (claude.ai/code), run `bin/sandbox-setup` once first: it installs meson, the
+libraries, clang/lld, and MPI, and clones the subprojects that the container's network proxy blocks.
 
 ## CI (.github/workflows/build.yml)
 
@@ -28,15 +36,15 @@ In Claude remote containers (claude.ai/code), run `bin/sandbox-setup` once first
   (`-Wsubobject-linkage`) and `memset` of non-trivial types (`-Wclass-memaccess`).
 - The runner's CPU varies by job: AMD Zen 3 (AVX2 only), Zen 4 or 5, or Intel Emerald or Granite
   Rapids (AVX-512), so CI is the only place GCC's AVX-512 code generation runs. GCC 14 and 15
-  miscompile `if (c) v |= w` loops on vector types there, which `COPTS` works around with
-  `-fno-tree-loop-if-convert` (see `pentago/pentago.bzl`).
+  miscompile `if (c) v |= w` loops on vector types there, which `meson.build` works around with
+  `-fno-tree-loop-if-convert`.
 - The runner is roughly 5x slower than the dev Mac for single threaded work (tiled_test: 20 s
-  locally, 107 s there). Keep a `medium` test under about 60 s locally, or give it its own
-  `cc_tests(size = "large")` group.
-- CI test times aren't benchmarks: the CPU differs per run and the test step runs 4 tests on 2 cores,
+  locally, 107 s there). Keep a test with a 300 s timeout under about 60 s locally, or give it
+  a 900 s one in `meson.build`.
+- CI test times aren't benchmarks: the CPU differs per run and the test step runs tests in parallel,
   so a test's time can double between runs with no code change (benchmark_test: 8 s, then 16 to 22 s,
-  while taking 4 to 7 s alone). To time x86, build old and new binaries in one job (`--dynamic_mode=off`,
-  so the copied test binaries run) and alternate them; a matrix of several jobs covers several CPUs.
+  while taking 4 to 7 s alone). To time x86, build old and new binaries in one job (they
+  link our code statically, so copies run) and alternate them; a matrix of several jobs covers several CPUs.
 - A test that runs out its whole budget on CI but finishes quickly here is more likely a hang than
   slowness. Thread startup races in particular never reproduce on this Mac; reproduce them by
   temporarily delaying worker startup (e.g. a `sleep_for` at the top of the worker loop).
@@ -66,7 +74,8 @@ In Claude remote containers (claude.ai/code), run `bin/sandbox-setup` once first
 - `pentago/shard/` — shuffled ML training shards of win/tie/loss values (slices 0-17, in
   gs://pentago-shards): the sharder, `iterate` for streaming them, and `strip` for dropping slices
 - `pentago/gcs/` — Google Cloud Storage client (libcurl, service account JWT) used by the sharder
-- `third_party/` — external dependency BUILD files and detection (.bzl)
+- `subprojects/` — pinned external dependencies: meson wraps and build files
+- `third_party/` — freestanding libc++ headers for the wasm builds
 - `web/server/` — Node.js backend (Google Cloud Functions)
 - `web/client/` — Svelte + WebAssembly frontend
 
@@ -79,15 +88,17 @@ even if all tests pass.
 ## Build conventions
 
 - C++20, `-Wall -Werror`
-- Compiler-specific flags use `select()` on `@platforms//os:macos` (Clang) vs `//conditions:default` (GCC)
-- Common copts in `pentago/pentago.bzl` (`COPTS`), test helper `cc_tests()`
+- Compiler flags are set at the top of `meson.build`, split into Clang (macOS) and GCC (Linux)
 - Use `tfm::format` (tinyformat), not bare `format`
 - Prefer fixing root causes over suppressing warnings
 - Preserve existing comments when rewriting files — don't silently delete comments, speed logs, or explanatory notes
 - Don't add includes speculatively — only if the build actually fails
 - System includes go after project includes, sorted alphabetically
 - Mark const arguments as const
-- In tests, use `PENTAGO_ASSERT_EQ/LT/GT/LE/GE` instead of gtest `ASSERT_EQ` etc. to avoid sign-compare and dangling-else warnings
+- In tests, use `PENTAGO_ASSERT_EQ/LT/GT/LE/GE` instead of `ASSERT_EQ` etc. to avoid sign-compare and dangling-else warnings
+- Tests use our own tiny layer, `pentago/utility/tests.h` (copied from ~/mandelbrot): `TEST(name)`, asserts
+  that throw and take extra output via `<<`, `SCOPED_TRACE`, and `DISABLED_` names, which run only when
+  named. Test names must be unique within a file.
 - Never use `std::` prefix when a `using` declaration suffices
 - Prefer `Array`/`RawArray` over `vector` for POD types
 - Even trivial destructors should be declared in the header and defined in the .cc to reduce code size
@@ -116,7 +127,7 @@ even if all tests pass.
 - Merge consecutive `GEODE_ASSERT`s into one (each assert has overhead, so `GEODE_ASSERT(a && b)` is better than two separate calls)
 - Validate untrusted input upfront (e.g. assert stream lengths sum correctly) rather than clamping during use
 - When changing a serialization format, commit the format change first with determinism hashes, then optimize — hashes must not change during optimization
-- `-march=native` is already in COPTS in `pentago/pentago.bzl`, so `--copt=-march=native` is not needed on the command line
+- `-march=native` is already set in `meson.build`
 - Simplify loops: iterate over containers directly instead of indices into them, and avoid intermediate variables when the expression is clear (e.g. `for (const auto& r : readers)` not `for (const int i : range(readers.size())) { ... readers[i] ... }`)
 
 ## Scratch files
@@ -129,7 +140,7 @@ Write scratch/throwaway C++ programs to `tmp/` in the repo (not `/tmp`). The san
 
 Use `perf` for line-level profiling. Requires `sudo sysctl kernel.perf_event_paranoid=-1` first (sandbox blocks this, so the user must run it via `!`). Then:
 
-    perf record -g -o /tmp/claude-1000/perf.data bazel-bin/pentago/data/some_test --gtest_filter='...'
+    perf record -g -o /tmp/claude-1000/perf.data build/release/some_test name
     perf annotate -i /tmp/claude-1000/perf.data -s 'pentago::function_name' --stdio
     perf report -i /tmp/claude-1000/perf.data --stdio --sort=symbol --no-children
 
@@ -185,11 +196,10 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
   successful responses for their one-year `max-age`; errors send `no-store`, since Firebase otherwise
   caches them for 10 minutes. DNS for perfect-pentago.net is at Squarespace, not Cloud DNS.
 - **Zero npm dependencies, by design.** Auth (`auth.js`), HTTP (`request.js`), logging (`log.js`), the
-  LRU cache (`lru.js`), and xz decoding (`xz.js` + bazel-built `xz.wasm`) are all small in-repo modules.
+  LRU cache (`lru.js`), and xz decoding (`xz.js` + meson-built `xz.wasm`) are all small in-repo modules.
   Don't add packages; extend these instead. `package.json` stays because Cloud Functions requires it.
 - `make test` runs the offline suite, `make test-all` adds lookups against the real bucket (needs
-  `gcloud auth application-default login`). Both build `xz.wasm` via bazel first; in the Claude
-  sandbox use `make BAZEL=../../bin/bazel ...` with `dangerouslyDisableSandbox: true`.
+  `gcloud auth application-default login`). Both build `xz.wasm` via meson first.
 - `./deploy` needs a gcloud project: set `CLOUDSDK_CORE_PROJECT` to the project of the service account
   in `deploy` (the local gcloud config has no default). Cloud Functions gen1 installs only
   `dependencies`, never devDependencies, and ships its own functions-framework.
@@ -226,13 +236,12 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
 - `404.html` is what Firebase serves, with status 404, for any path matching no file (`./serve` does
   the same). It is static, with no script, and every url in it is absolute since it shows at any depth.
 - The built-in browser pane has run solves about 4x slower than node while the user was away from the
-  Mac (likely throttling); time solves in node (`mid_sync.js` from `bazel-bin/web/client/public`).
+  Mac (likely throttling); time solves in node (`mid_sync.js`, run from a tree like the one
+  `web/client/unit_test.sh` assembles).
 
 ## Freestanding wasm builds (web/client/build-wasm, web/server/build-wasm)
 
-- Sources of a Bazel Central Registry module are private to it; expose them with a
-  `single_version_override` patch adding a public `filegroup` (see `third_party/xz_srcs.patch`).
-  Bazel's native patcher needs exact hunk line counts.
+- `web/client/build-wasm` writes a depfile, so ninja rebuilds `mid.wasm` when any source or header changes.
 - clang's builtin `inttypes.h` does `#include_next <inttypes.h>` and fails without a libc one; supply
   a one-line shim that includes `<stdint.h>`. `-ffreestanding` implies `-fno-builtin`, so hand-written
   `mem*` loops won't be compiled back into calls to themselves.

@@ -1,9 +1,9 @@
-// Integer-safe gtest assertions that handle mixed signed/unsigned correctly
+// Integer-safe test assertions that handle mixed signed/unsigned correctly
 #pragma once
 
+#include "pentago/utility/tests.h"
 #include <type_traits>
 #include <utility>
-#include "gtest/gtest.h"
 
 namespace pentago {
 
@@ -31,36 +31,13 @@ template<class A, class B> bool safe_cmp_ge(const A& a, const B& b) {
   else return a >= b;
 }
 
-template<class A, class B>
-testing::AssertionResult SafeEq(const char* as, const char* bs, const A& a, const B& b) {
-  if (safe_cmp_eq(a, b)) return testing::AssertionSuccess();
-  return testing::AssertionFailure() << as << " (" << a << ") != " << bs << " (" << b << ")";
-}
-template<class A, class B>
-testing::AssertionResult SafeLt(const char* as, const char* bs, const A& a, const B& b) {
-  if (safe_cmp_lt(a, b)) return testing::AssertionSuccess();
-  return testing::AssertionFailure() << as << " (" << a << ") >= " << bs << " (" << b << ")";
-}
-template<class A, class B>
-testing::AssertionResult SafeGt(const char* as, const char* bs, const A& a, const B& b) {
-  if (safe_cmp_gt(a, b)) return testing::AssertionSuccess();
-  return testing::AssertionFailure() << as << " (" << a << ") <= " << bs << " (" << b << ")";
-}
-template<class A, class B>
-testing::AssertionResult SafeLe(const char* as, const char* bs, const A& a, const B& b) {
-  if (safe_cmp_le(a, b)) return testing::AssertionSuccess();
-  return testing::AssertionFailure() << as << " (" << a << ") > " << bs << " (" << b << ")";
-}
-template<class A, class B>
-testing::AssertionResult SafeGe(const char* as, const char* bs, const A& a, const B& b) {
-  if (safe_cmp_ge(a, b)) return testing::AssertionSuccess();
-  return testing::AssertionFailure() << as << " (" << a << ") < " << bs << " (" << b << ")";
-}
-
 }  // namespace pentago
 
-#define PENTAGO_ASSERT_EQ(a, b) ({ ASSERT_PRED_FORMAT2(pentago::SafeEq, a, b); })
-#define PENTAGO_ASSERT_LT(a, b) ({ ASSERT_PRED_FORMAT2(pentago::SafeLt, a, b); })
-#define PENTAGO_ASSERT_GT(a, b) ({ ASSERT_PRED_FORMAT2(pentago::SafeGt, a, b); })
-#define PENTAGO_ASSERT_LE(a, b) ({ ASSERT_PRED_FORMAT2(pentago::SafeLe, a, b); })
-#define PENTAGO_ASSERT_GE(a, b) ({ ASSERT_PRED_FORMAT2(pentago::SafeGe, a, b); })
+// Statement expressions, so that an assertion can be the body of an if with an else
+#define PENTAGO_ASSERT2(a, b, op, nop) ({ \
+  ASSERT2(a, b, ([](const auto& x, const auto& y) { return pentago::op(x, y); }), nop); })
+#define PENTAGO_ASSERT_EQ(a, b) PENTAGO_ASSERT2(a, b, safe_cmp_eq, "!=")
+#define PENTAGO_ASSERT_LT(a, b) PENTAGO_ASSERT2(a, b, safe_cmp_lt, ">=")
+#define PENTAGO_ASSERT_GT(a, b) PENTAGO_ASSERT2(a, b, safe_cmp_gt, "<=")
+#define PENTAGO_ASSERT_LE(a, b) PENTAGO_ASSERT2(a, b, safe_cmp_le, ">")
+#define PENTAGO_ASSERT_GE(a, b) PENTAGO_ASSERT2(a, b, safe_cmp_ge, "<")

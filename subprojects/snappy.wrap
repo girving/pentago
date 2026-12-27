@@ -1,0 +1,6 @@
+[wrap-file]
+directory = snappy-1.2.2
+source_url = https://github.com/google/snappy/archive/refs/tags/1.2.2.tar.gz
+source_filename = snappy-1.2.2.tar.gz
+source_hash = 90f74bc1fbf78a6c56b3c4a082a05103b3a56bb17bca1a27e052ea11723292dc
+patch_directory = snappy

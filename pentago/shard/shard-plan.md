@@ -57,10 +57,8 @@ gcloud compute ssh pentago-sharder --zone=us-central1-a
 ```
 
 ```bash
-sudo apt-get update && sudo apt-get install -y git build-essential
-sudo curl -Lo /usr/local/bin/bazelisk https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64
-sudo chmod +x /usr/local/bin/bazelisk
-sudo ln -s /usr/local/bin/bazelisk /usr/local/bin/bazel
+sudo apt-get update && sudo apt-get install -y git build-essential meson pkg-config \
+  zlib1g-dev liblzma-dev libcurl4-openssl-dev libssl-dev
 ```
 
 ## Copy credentials
@@ -76,9 +74,10 @@ gcloud compute scp ~/pentago-sharder-key.json pentago-sharder:~/key.json --zone=
 cd ~
 git clone https://github.com/girving/pentago.git
 cd pentago
-bin/bazel build -c opt //pentago/shard:sharder
+meson setup build/release
+meson compile -C build/release sharder
 
-stdbuf -oL bazel-bin/pentago/shard/sharder \
+stdbuf -oL build/release/sharder \
   --max-slice 18 \
   --shards 1048576 \
   --range :8500 \

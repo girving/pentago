@@ -7,7 +7,6 @@
 #include "pentago/base/score.h"
 #include "pentago/utility/random.h"
 #include "pentago/utility/test_assert.h"
-#include "gtest/gtest.h"
 #include <map>
 #include <tuple>
 #include <vector>
@@ -386,7 +385,7 @@ struct reference_t {
 };
 
 // Every claim is sound
-TEST(tie, sound) {
+TEST(sound) {
   tie_prover_t prover;
   int claims = 0, ties = 0, half = 0;
   for (const auto& c : sound_cases) {
@@ -429,19 +428,19 @@ void check_exact(const tie_case_t* cases, const int n, const int min_deep) {
 
 // Most of these boards needed free replies before rotations completing fives for both sides counted
 // as ties, but few do now
-TEST(tie, exact_late) {
+TEST(exact_late) {
   check_exact(exact_cases, sizeof(exact_cases) / sizeof(tie_case_t), 15);
 }
 
 // Rotations that tie, or hand the opponent the win, stress the rules for ties and rotations
-TEST(tie, rotation_edge_cases) {
+TEST(rotation_edge_cases) {
   check_exact(edge_cases, sizeof(edge_cases) / sizeof(tie_case_t), 0);
 }
 
 // The bit-sliced static solver agrees with the reference.  Random boards usually leave the player to
 // move one stone from a line, which decides the static game at once, so we keep only boards where
 // it isn't and the search has to run.
-TEST(tie, static_reference) {
+TEST(static_reference) {
   PENTAGO_ASSERT_EQ(reference_t::lines().size(), 32u);
   for (const auto line : reference_t::lines()) ASSERT_TRUE(won(line) && popcount(line) == 5);
   Random random(4417);
@@ -471,7 +470,7 @@ TEST(tie, static_reference) {
 
 // Boards where the Maker is one stone from a line and the Breaker covers a rotated line, so some
 // Maker rotations complete fives for both sides, which are ties.  static_reference skips these.
-TEST(tie, double_five) {
+TEST(double_five) {
   Random random(8011);
   tie_prover_t prover;
   prover.set_paranoid(true);
@@ -501,7 +500,7 @@ TEST(tie, double_five) {
 }
 
 // Incremental memo keys and line counts match scratch recomputation at every node
-TEST(tie, paranoid) {
+TEST(paranoid) {
   Random random(5519);
   tie_prover_t prover;
   prover.set_paranoid(true);
@@ -513,7 +512,7 @@ TEST(tie, paranoid) {
 }
 
 // Invalid boards are rejected
-TEST(tie, invalid) {
+TEST(invalid) {
   tie_prover_t prover;
   Random random(77);
   const auto board = random_position(random, 20);
@@ -528,7 +527,7 @@ TEST(tie, invalid) {
 
 // Tiny memos force constant replacement, and many boards per prover wrap the 3-bit stamp.  Neither
 // may change any answer.
-TEST(tie, memo) {
+TEST(memo) {
   Random random(6113);
   vector<high_board_t> boards;
   for (const int stones : {22, 24, 26, 28, 30})
@@ -547,7 +546,7 @@ TEST(tie, memo) {
 
 // The outer memo keeps, per position, the fewest free replies known to hold and the most known to
 // fail.  Raw calls at mixed depths on one long lived prover must match fresh complete proofs.
-TEST(tie, raw_calls) {
+TEST(raw_calls) {
   Random random(9241);
   tie_prover_t shared;
   int holds = 0, fails = 0;
@@ -572,7 +571,7 @@ TEST(tie, raw_calls) {
 
 // A timed out search never claims more than a complete one.  Checking the time at every node makes
 // timeouts land everywhere in the search.
-TEST(tie, timeout) {
+TEST(timeout) {
   Random random(2203);
   tie_prover_t prover;
   prover.set_time_check_bits(0);
@@ -599,7 +598,7 @@ TEST(tie, timeout) {
 
 // Early boards have up to 36 empty cells, so up to 288 first moves.  The raw calls must handle them
 // (they used to overrun fixed arrays below 18 stones).
-TEST(tie, early_boards) {
+TEST(early_boards) {
   Random random(1207);
   tie_prover_t prover;
   prover.set_paranoid(true);
@@ -618,7 +617,7 @@ TEST(tie, early_boards) {
 static double fake_now = 0;
 static double fake_clock() { return fake_now += 1; }
 
-TEST(tie, clock) {
+TEST(clock) {
   Random random(3301);
   const auto board = random_position(random, 24);
   tie_prover_t prover;

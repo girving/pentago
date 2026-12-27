@@ -40,7 +40,6 @@
 #include "pentago/utility/range.h"
 #include "pentago/utility/wall_time.h"
 #include "pentago/utility/test_assert.h"
-#include "gtest/gtest.h"
 namespace pentago {
 namespace {
 
@@ -48,7 +47,7 @@ namespace {
 static constexpr int timing_iterations = 100;
 
 // Benchmark shard_permute in isolation: 256 consecutive calls (one position's worth)
-TEST(shard_bench, shard_permute) {
+TEST(shard_permute) {
   const shard_permute_t perm(18);
 
   // Pick a base offset in the middle of the range
@@ -117,9 +116,9 @@ static void bench_scatter(const int slice) {
   slog("  %.0f ns/position, %.3f ms total", ns_per_pos, best * 1e3);
 }
 
-TEST(shard_bench, scatter_16) { bench_scatter(16); }
-TEST(shard_bench, scatter_17) { bench_scatter(17); }
-TEST(shard_bench, scatter_18) { bench_scatter(18); }
+TEST(scatter_16) { bench_scatter(16); }
+TEST(scatter_17) { bench_scatter(17); }
+TEST(scatter_18) { bench_scatter(18); }
 
 }  // namespace
 }  // namespace pentago

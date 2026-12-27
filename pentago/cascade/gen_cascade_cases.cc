@@ -1,6 +1,6 @@
 // Generate the stored positions and exact values for cascade_test.cc
 //
-// usage: bazel run -c opt //pentago/cascade:gen_cascade_cases 2>/dev/null | grep -v "^(peak\|expanded nodes"
+// usage: build/release/gen_cascade_cases 2>/dev/null | grep -v "^(peak\|expanded nodes"
 //
 // For each slice 18-26, finds random and sensible-play boards settled quickly by each cascade stage
 // (superengine, tie prover, midsolve), and prints {raw board, exact value, stage}.

@@ -79,7 +79,7 @@
 		A665F44125555B65000943E3 /* simd.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = simd.h; path = ../../../pentago/utility/simd.h; sourceTree = "<group>"; };
 		A665F44525555B73000943E3 /* zero.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = zero.h; path = ../../../pentago/utility/zero.h; sourceTree = "<group>"; };
 		A665F44925555B9F000943E3 /* integer_log.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = integer_log.h; path = ../../../pentago/utility/integer_log.h; sourceTree = "<group>"; };
-		A665F44E25555BD9000943E3 /* halfsuper_wins.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = halfsuper_wins.h; path = "../../../../../../../var/tmp/_bazel_irving/67848f2e8cf465c6ab490abca28e32fb/execroot/pentago/bazel-out/darwin-opt/bin/pentago/base/gen/halfsuper_wins.h"; sourceTree = "<group>"; };
+		A665F44E25555BD9000943E3 /* halfsuper_wins.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = halfsuper_wins.h; sourceTree = "<group>"; };
 		A665F4602555A76F000943E3 /* array.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = array.h; path = ../../../pentago/utility/array.h; sourceTree = "<group>"; };
 		A665F4612555A76F000943E3 /* popcount.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = popcount.h; path = ../../../pentago/utility/popcount.h; sourceTree = "<group>"; };
 		A665F4652555A788000943E3 /* vector.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = vector.h; path = ../../../pentago/utility/vector.h; sourceTree = "<group>"; };
@@ -657,7 +657,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				HEADER_SEARCH_PATHS = (
 					..,
-					"../bazel-bin",
+					"../build/release",
 				);
 				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
@@ -720,7 +720,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				HEADER_SEARCH_PATHS = (
 					..,
-					"../bazel-bin",
+					"../build/release",
 				);
 				"HEADER_SEARCH_PATHS[arch=*]" = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 14.0;

@@ -4,7 +4,6 @@ paper
 .git
 .DS_Store
 *.swp
-bazel-*
 build
 node_modules
 third_party/freestanding

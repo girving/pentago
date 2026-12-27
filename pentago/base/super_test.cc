@@ -4,7 +4,6 @@
 #include "pentago/utility/integer_log.h"
 #include "pentago/utility/range.h"
 #include "pentago/utility/log.h"
-#include "gtest/gtest.h"
 #include "pentago/utility/test_assert.h"
 #include <cmath>
 #include <numeric>
@@ -17,7 +16,7 @@ using std::min;
 using std::swap;
 using std::unordered_set;
 
-TEST(super, wins) {
+TEST(wins) {
   const int steps = 100000;
 
   // Determine the expected number of stones if we pick k stones with replacement
@@ -68,7 +67,7 @@ TEST(super, wins) {
   }
 }
 
-TEST(super, rmax) {
+TEST(rmax) {
   const int steps = 100000;
   Random random(1740291);
   for (int step=0;step<steps;step++) {
@@ -112,7 +111,7 @@ template<class F> static void for_supers(F&& f) {
 }
 
 // Every operation against the same operation on words
-TEST(super, words) {
+TEST(words) {
   Random random(1729);
   PENTAGO_ASSERT_EQ(words(super_t(0)), vec(uint64_t(0), uint64_t(0), uint64_t(0), uint64_t(0)));
   PENTAGO_ASSERT_EQ(words(super_t::identity()), vec(uint64_t(1), uint64_t(0), uint64_t(0), uint64_t(0)));
@@ -149,7 +148,7 @@ TEST(super, words) {
 }
 
 // rmax against its definition, read straight from the words, on every singleton and pair of them
-TEST(super, rmax_exhaustive) {
+TEST(rmax_exhaustive) {
   int count = 0;
   for_supers([&count](const super_t s) {
     const auto rs = rmax(s);
@@ -171,7 +170,7 @@ TEST(super, rmax_exhaustive) {
 
 // transform_super on every singleton under every symmetry, which determines it completely since it
 // permutes bits, then on random sets under every symmetry, to check it really is that permutation
-TEST(super, transform_exhaustive) {
+TEST(transform_exhaustive) {
   for (const auto s : symmetries) {
     const symmetry_t sg(s.global, 0), sl(0, s.local);
     const auto right = sl.inverse() * sg.inverse();
@@ -192,7 +191,7 @@ TEST(super, transform_exhaustive) {
   }
 }
 
-TEST(super, bool) {
+TEST(bool) {
   ASSERT_FALSE(super_t(0));
   for (int i0=0;i0<4;i0++) for (int i1=0;i1<4;i1++) for (int i2=0;i2<4;i2++) for (int i3=0;i3<4;i3++) {
     ASSERT_TRUE(super_t::singleton(i0,i1,i2,i3));
@@ -201,7 +200,7 @@ TEST(super, bool) {
   }
 }
 
-TEST(super, group) {
+TEST(group) {
   // Test identity and inverses
   const symmetry_t e = 0;
   for (auto g : symmetries) {
@@ -255,7 +254,7 @@ TEST(super, group) {
     }
 }
 
-TEST(super, action) {
+TEST(action) {
   const int steps = 100000;
   Random random(875431);
   for (int step=0;step<steps;step++) {
@@ -269,7 +268,7 @@ TEST(super, action) {
   }
 }
 
-TEST(super, superstandardize) {
+TEST(superstandardize) {
   const int steps = 10000;
   Random random(875431);
   for (int step=0;step<steps;step++) {
@@ -290,7 +289,7 @@ TEST(super, superstandardize) {
   }
 }
 
-TEST(super, super_action) {
+TEST(super_action) {
   const int steps = 10000;
   // First, test that transform_super satisfies our group theoretic definition:
   //   s(C) = gy(C) = {x in L | g'xgy in C} = {gzy'g' | z in C}
@@ -317,7 +316,7 @@ TEST(super, super_action) {
   }
 }
 
-TEST(super, count) {
+TEST(count) {
   const vector<int> counts = {1,3,30,227,2013,13065,90641,493844,2746022,12420352,56322888};
   for (const int n : range(counts.size())) {
     const int count = counts[n];
@@ -326,7 +325,7 @@ TEST(super, count) {
   }
 }
 
-TEST(super, meaningless) {
+TEST(meaningless) {
   // Regression test for meaningless
   const bool regenerate = false;
   if (regenerate) {

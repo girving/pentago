@@ -1,12 +1,12 @@
 #!/bin/bash
 # Build xz.wasm, a freestanding WebAssembly xz (LZMA2) decoder, from liblzma's sources.
-# Run by the //web/server:xz_wasm genrule with the workspace root as the current directory:
-#   build-wasm <xz.wasm out> <files of @lzma//:srcs>...
-# Only the second argument is used, to locate liblzma's src/ tree.
+# Run by meson.build:
+#   build-wasm <xz.wasm out> <xz's src directory>
 
 set -e
 out="$1"
-lzma="${2%/src/*}/src"
+lzma="$2"
+server="$(dirname "$0")"
 
 # Homebrew ships wasm-ld in the separate lld formula; on Linux both clang and
 # wasm-ld live in PATH (e.g., /usr/bin on Ubuntu).  Same logic as web/client/build-wasm.
@@ -41,9 +41,9 @@ $clang --target=wasm32 -B "$lld" \
   -Wall -Werror -Wno-unused-function -fcolor-diagnostics \
   -Wl,--stack-first -Wl,-z,stack-size=$[1 << 20] \
   -Wl,--export={xz_alloc,xz_reset,xz_decompress} \
-  -DHAVE_CONFIG_H=1 -isystem web/server/xz/include \
+  -DHAVE_CONFIG_H=1 -isystem "$server/xz/include" \
   -I$lzma/common -I$lzma/liblzma/api -I$common -I$lzma/liblzma/check \
   -I$lzma/liblzma/lz -I$lzma/liblzma/lzma -I$lzma/liblzma/rangecoder \
   -I$lzma/liblzma/simple -I$lzma/liblzma/delta \
-  -o "$out" web/server/xz/xz.c "${srcs[@]}"
+  -o "$out" "$server/xz/xz.c" "${srcs[@]}"
 chmod -x "$out"

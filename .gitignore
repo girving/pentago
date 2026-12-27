@@ -2,8 +2,10 @@
 section-*.pentago
 history-*.try
 sparse-*.try
-/bazel-*
-/.cache
+/build
+/subprojects/*
+!/subprojects/*.wrap
+!/subprojects/packagefiles
 .claude/settings.local.json
 .claude/agents
 .claude/commands
@@ -11,12 +13,9 @@ sparse-*.try
 .claude/skills
 xcuserdata
 /learn
-MODULE.bazel.lock
 /tmp
 
 # For Claude sandbox purposes
-.bazeliskrc
-.bazelrc.local
 .bash_profile
 .bashrc
 .gitconfig

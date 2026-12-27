@@ -6,7 +6,6 @@
 #include "pentago/utility/portable_hash.h"
 #include "pentago/utility/range.h"
 #include "pentago/utility/log.h"
-#include "gtest/gtest.h"
 #include "pentago/utility/test_assert.h"
 #include <unordered_map>
 #include <unordered_set>
@@ -85,14 +84,14 @@ void helper(const int symmetries) {
   }
 }
 
-TEST(all_boards, raw) { helper(1); }
-TEST(all_boards, all) { helper(8); }
-TEST(all_boards, super) { helper(2048); }
+TEST(raw) { helper(1); }
+TEST(all) { helper(8); }
+TEST(super) { helper(2048); }
 
 // Verify that boards with at most 2 stones all map to different hashes mod 511.
 // This ensures that such positions will never disappear from the transposition
 // table as the result of a collision.
-TEST(all_boards, small_hashes) {
+TEST(small_hashes) {
   vector<board_t> boards;
   for (const int n : {0, 1, 2})
     extend(boards, all_boards(n, 2048));
@@ -142,7 +141,7 @@ void sample_test(const int n, const int steps) {
   }
 }
 
-TEST(all_boards, sample) {
+TEST(sample) {
   for (const int n : range(37)) {
     const auto steps = min(uint64_t(100000), count_boards(n, 2048));
     slog("sample test: n = %d, steps = %d", n, steps);
@@ -150,7 +149,7 @@ TEST(all_boards, sample) {
   }
 }
 
-TEST(all_boards, rmin) {
+TEST(rmin) {
   // Check inverse
   for (quadrant_t q=0;q<quadrant_count;q++) {
     const auto standard = rotation_standardize_quadrant(q);

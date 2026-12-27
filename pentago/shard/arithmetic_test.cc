@@ -7,7 +7,6 @@
 #include "pentago/utility/range.h"
 #include "pentago/utility/test_assert.h"
 #include "pentago/utility/threefry.h"
-#include "gtest/gtest.h"
 #include <chrono>
 #include <cmath>
 namespace pentago {
@@ -51,7 +50,7 @@ void check_simd_matches_scalar(const ternaries_t input) {
   }
 }
 
-TEST(arithmetic, simd_matches_scalar) {
+TEST(simd_matches_scalar) {
   Random random(4801);
   const Vector<uint64_t,3> weights[] = {{1, 1, 1}, {60, 30, 10}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 0},
                                         {0, 1, 1}, {1000000, 1, 1}, {1, 1000000, 3}};
@@ -67,18 +66,18 @@ TEST(arithmetic, simd_matches_scalar) {
   ASSERT_EQ(sha1(arithmetic_encode(big).data), sha1(arithmetic_encode(big, false).data));
 }
 
-TEST(arithmetic, roundtrip_uniform) {
+TEST(roundtrip_uniform) {
   Random random(42);
   // Encode 8 symbols (one per lane), then decode — simplest multi-symbol test
   roundtrip(random_ternaries(random, 10000, vec<uint64_t>(1, 1, 1)));
 }
 
-TEST(arithmetic, roundtrip_skewed) {
+TEST(roundtrip_skewed) {
   Random random(123);
   roundtrip(random_ternaries(random, 10000, vec<uint64_t>(100, 50, 1)));
 }
 
-TEST(arithmetic, all_same) {
+TEST(all_same) {
   for (const int v : {0, 1, 2}) {
     ternaries_t t(1000);
     for (const int i : range(1000))
@@ -87,7 +86,7 @@ TEST(arithmetic, all_same) {
   }
 }
 
-TEST(arithmetic, single_symbol) {
+TEST(single_symbol) {
   for (const int v : {0, 1, 2}) {
     ternaries_t t(1);
     t.set(0, v);
@@ -95,18 +94,18 @@ TEST(arithmetic, single_symbol) {
   }
 }
 
-TEST(arithmetic, small_sizes) {
+TEST(small_sizes) {
   Random random(77);
   for (const int n : range(20))
     roundtrip(random_ternaries(random, n, vec<uint64_t>(1, 1, 1)));
 }
 
-TEST(arithmetic, large_weights) {
+TEST(large_weights) {
   Random random(789);
   roundtrip(random_ternaries(random, 10000, vec<uint64_t>(700000, 200000, 100000)));
 }
 
-TEST(arithmetic, zero_weights) {
+TEST(zero_weights) {
   for (const int v : {0, 1, 2}) {
     ternaries_t t(1000);
     for (const int i : range(1000))
@@ -115,7 +114,7 @@ TEST(arithmetic, zero_weights) {
   }
 }
 
-TEST(arithmetic, entropy) {
+TEST(entropy) {
   const auto weights = vec<uint64_t>(70, 20, 10);
   const double total = 100.0;
   const int n = 100000;
@@ -138,7 +137,7 @@ TEST(arithmetic, entropy) {
   ASSERT_LT(ratio, 1.02);  // slightly more slack for 8-stream overhead
 }
 
-TEST(arithmetic, determinism) {
+TEST(determinism) {
   // Verify encoded output matches known hashes for portability across platforms
   const auto check = [](const ternaries_t t, const string& expected) {
     ASSERT_EQ(expected, sha1(arithmetic_encode(t).data)) << "size " << t.size;
@@ -161,7 +160,7 @@ TEST(arithmetic, determinism) {
   }
 }
 
-TEST(arithmetic, finish_overflow) {
+TEST(finish_overflow) {
   // Test many patterns that could push lo into [0xff000000, 0xffffffff]
   // where the old (lo >> 24) + 1 would overflow
   Random random(999);
@@ -182,7 +181,7 @@ TEST(arithmetic, finish_overflow) {
   }
 }
 
-TEST(arithmetic, malformed_empty_data) {
+TEST(malformed_empty_data) {
   // Nonzero counts but no compressed data — streams are all empty
   const Vector<uint32_t,8> no_lens;
   const arithmetic_t bad{2, vec<uint64_t>(10, 10, 10), no_lens, Array<const uint8_t>()};
@@ -192,14 +191,14 @@ TEST(arithmetic, malformed_empty_data) {
     ASSERT_LT(decoded[i], 3);
 }
 
-TEST(arithmetic, malformed_zero_counts) {
+TEST(malformed_zero_counts) {
   const Vector<uint32_t,8> no_lens;
   const arithmetic_t bad{2, vec<uint64_t>(0, 0, 0), no_lens, Array<const uint8_t>()};
   const auto decoded = arithmetic_decode(bad);
   PENTAGO_ASSERT_EQ(decoded.size, 0);
 }
 
-TEST(arithmetic, malformed_garbage) {
+TEST(malformed_garbage) {
   // Valid stream_lengths summing to data size, but garbage content
   Array<uint8_t> garbage(256, uninit);
   for (const int i : range(garbage.size()))
@@ -212,7 +211,7 @@ TEST(arithmetic, malformed_garbage) {
     ASSERT_LT(decoded[i], 3);
 }
 
-TEST(arithmetic, malformed_truncated) {
+TEST(malformed_truncated) {
   // Encode valid data, then truncate — stream_lengths won't match
   Random random(111);
   const auto input = random_ternaries(random, 1000, vec<uint64_t>(1, 1, 1));
@@ -225,13 +224,13 @@ TEST(arithmetic, malformed_truncated) {
   ASSERT_THROW(arithmetic_decode(bad), RuntimeError);
 }
 
-TEST(arithmetic, malformed_overflow_counts) {
+TEST(malformed_overflow_counts) {
   const Vector<uint32_t,8> no_lens;
   const arithmetic_t bad{2, vec(UINT64_MAX, UINT64_MAX, uint64_t(1)), no_lens, Array<const uint8_t>()};
   ASSERT_THROW(arithmetic_decode(bad), RuntimeError);
 }
 
-TEST(arithmetic, malformed_stream_lengths) {
+TEST(malformed_stream_lengths) {
   Array<uint8_t> data(32);
   data.fill(0);
   // Lengths that don't sum to data size
@@ -246,14 +245,14 @@ TEST(arithmetic, malformed_stream_lengths) {
   ASSERT_THROW(arithmetic_decode(bad2), RuntimeError);
 }
 
-TEST(arithmetic, malformed_huge_counts) {
+TEST(malformed_huge_counts) {
   // Individual count large enough that count * 0x3fff would overflow uint64
   const Vector<uint32_t,8> no_lens;
   const arithmetic_t bad{2, vec(uint64_t(1) << 52, uint64_t(1), uint64_t(1)), no_lens, Array<const uint8_t>()};
   ASSERT_THROW(arithmetic_decode(bad), RuntimeError);
 }
 
-TEST(arithmetic, one_per_lane) {
+TEST(one_per_lane) {
   // Exactly 8 symbols — one per lane
   ternaries_t t(8);
   for (const int i : range(8))
@@ -261,7 +260,7 @@ TEST(arithmetic, one_per_lane) {
   roundtrip(t);
 }
 
-TEST(arithmetic, fewer_than_lanes) {
+TEST(fewer_than_lanes) {
   // 1..7 symbols — some lanes get no symbols
   for (const int n : range(1, 8)) {
     ternaries_t t(n);
@@ -271,7 +270,7 @@ TEST(arithmetic, fewer_than_lanes) {
   }
 }
 
-TEST(arithmetic, extremely_skewed_counts) {
+TEST(extremely_skewed_counts) {
   // One symbol dominates — tests make_freq adjustment when two freqs are forced to 1
   for (const int dom : {0, 1, 2}) {
     ternaries_t t(100000);
@@ -284,7 +283,7 @@ TEST(arithmetic, extremely_skewed_counts) {
   }
 }
 
-TEST(arithmetic, two_zero_counts) {
+TEST(two_zero_counts) {
   // Only one symbol present
   for (const int v : {0, 1, 2}) {
     for (const int n : {1, 8, 100}) {
@@ -296,12 +295,12 @@ TEST(arithmetic, two_zero_counts) {
   }
 }
 
-TEST(arithmetic, large_n) {
+TEST(large_n) {
   Random random(333);
   roundtrip(random_ternaries(random, 100000, vec<uint64_t>(1, 1, 1)));
 }
 
-TEST(arithmetic, benchmark) {
+TEST(benchmark) {
   // Benchmark encode/decode with skewed distribution (p ≈ 0.6, 0.3, 0.1)
   // Target ~1 second total.
   //
@@ -361,7 +360,7 @@ TEST(arithmetic, benchmark) {
   ASSERT_LT(ratio, 1.02);
 }
 
-TEST(arithmetic, serialize) {
+TEST(serialize) {
   const uint64_t n = 1000;
   ternaries_t data(n);
   for (uint64_t i = 0; i < n; i++)
