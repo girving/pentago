@@ -42,11 +42,12 @@ crypto = dependency('libcrypto')
 mpi_dep = dependency('mpi', language: 'cpp', required: false)
 
 # Pinned source dependencies, downloaded into subprojects/ by the first setup
-tinyformat = subproject('tinyformat').get_variable('tinyformat')
-random123 = subproject('random123').get_variable('random123')
 snappy = subproject('snappy').get_variable('snappy')
 
 inc = include_directories('.')
+
+# tinyformat, copied into third_party
+tinyformat = declare_dependency(include_directories: include_directories('third_party', is_system: true))
 
 utility = declare_dependency(
     link_with: library('utility', [
@@ -56,8 +57,8 @@ utility = declare_dependency(
         'pentago/utility/portable_hash.cc', 'pentago/utility/range.cc', 'pentago/utility/temporary.cc',
         'pentago/utility/thread.cc', 'pentago/utility/threefry.cc', 'pentago/utility/uint128.cc',
         'pentago/utility/wasm_alloc.cc'],
-        include_directories: inc, dependencies: [random123, threads, tinyformat]),
-    include_directories: inc, dependencies: [random123, threads, tinyformat])
+        include_directories: inc, dependencies: [threads, tinyformat]),
+    include_directories: inc, dependencies: [threads, tinyformat])
 tests = declare_dependency(
     link_with: library('tests', ['pentago/utility/tests.cc'], dependencies: [utility]),
     compile_args: ['-Wsign-compare'], dependencies: [utility])

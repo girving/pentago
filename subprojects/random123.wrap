@@ -1,6 +1,0 @@
-[wrap-file]
-directory = random123-9545ff6413f258be2f04c1d319d99aaef7521150
-source_url = https://github.com/DEShawResearch/random123/archive/9545ff6413f258be2f04c1d319d99aaef7521150.tar.gz
-source_filename = random123-9545ff6413f258be2f04c1d319d99aaef7521150.tar.gz
-source_hash = 306f3bf8d9a11298f77ed9a548f524d135b45a722836889f27e05e1acff24676
-patch_directory = random123

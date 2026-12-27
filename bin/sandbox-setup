@@ -2,10 +2,9 @@
 # One-time setup so that meson works normally inside a Claude remote
 # container.  The container's network proxy blocks GitHub codeload archives
 # (except this repo), but allows GitHub release assets, npm, Ubuntu apt, and
-# git clones of arbitrary public repos.  So we clone the subprojects whose
-# sources are codeload tarballs (tinyformat, random123, snappy) into place at
-# their pinned revisions, and meson downloads the rest.
-# Revisions below must stay in sync with subprojects/*.wrap.
+# git clones of arbitrary public repos.  So we clone snappy, whose source is
+# a codeload tarball, into place at its pinned version, and meson downloads the
+# rest.  The version below must stay in sync with subprojects/snappy.wrap.
 set -e
 cd "$(dirname "$0")/.."
 
@@ -18,20 +17,10 @@ if [ ! -e /usr/local/bin/node ] && [ -e /opt/node22/bin/node ]; then
   sudo ln -s /opt/node22/bin/node /usr/local/bin/node
 fi
 
-# Clone a repo at a pinned revision, unless it is already there
-clone () {
-  local dir="subprojects/$1" url="$2" rev="$3"
-  if [ ! -e "$dir" ]; then
-    git clone --quiet "$url" "$dir"
-    git -C "$dir" checkout --quiet "$rev"
-  fi
-}
-tinyformat=3a33bbf65442432277eee079e83d3e8fac51730c
-random123=9545ff6413f258be2f04c1d319d99aaef7521150
-clone tinyformat-$tinyformat https://github.com/c42f/tinyformat $tinyformat
-clone random123-$random123 https://github.com/DEShawResearch/random123 $random123
-clone snappy-1.2.2 https://github.com/google/snappy 1.2.2
-meson subprojects packagefiles --apply tinyformat random123 snappy
+if [ ! -e subprojects/snappy-1.2.2 ]; then
+  git clone --quiet --branch 1.2.2 https://github.com/google/snappy subprojects/snappy-1.2.2
+fi
+meson subprojects packagefiles --apply snappy
 
 meson setup build/release
 echo "Done: meson {compile,test} -C build/release should now work"

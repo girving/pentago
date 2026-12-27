@@ -1,6 +1,0 @@
-[wrap-file]
-directory = tinyformat-3a33bbf65442432277eee079e83d3e8fac51730c
-source_url = https://github.com/c42f/tinyformat/archive/3a33bbf65442432277eee079e83d3e8fac51730c.tar.gz
-source_filename = tinyformat-3a33bbf65442432277eee079e83d3e8fac51730c.tar.gz
-source_hash = 52c7b9cb9558f57fbfbdbcfbb9d956793a475886a0f7a21632115978cdd7f8be
-patch_directory = tinyformat

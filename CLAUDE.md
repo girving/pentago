@@ -18,7 +18,7 @@ a release build (-O2, `NDEBUG`).
 
 - System libraries (zlib, liblzma, libcurl, libcrypto, and optionally MPI) come from Homebrew, macOS, or
   apt. Without MPI, `endgame-mpi` and `mpi_test` are silently left out.
-- tinyformat, random123, snappy, xz's sources (for `xz.wasm`), and esbuild are pinned with checksums in
+- snappy, xz's sources (for `xz.wasm`), and esbuild are pinned with checksums in
   `subprojects/*.wrap`, with their build files in `subprojects/packagefiles`. The first setup downloads
   them; after that builds work offline. A new worktree can copy `subprojects/packagecache` instead.
 - Meson has no globs: add new `.cc` files to `meson.build` (headers are found automatically).
@@ -26,7 +26,7 @@ a release build (-O2, `NDEBUG`).
   subdirectories are there (so the includes work), `web/client`, and `web/server`.
 
 In Claude remote containers (claude.ai/code), run `bin/sandbox-setup` once first: it installs meson, the
-libraries, clang/lld, and MPI, and clones the subprojects that the container's network proxy blocks.
+libraries, clang/lld, and MPI, and clones snappy, which the container's network proxy blocks.
 
 ## CI (.github/workflows/build.yml)
 
@@ -76,7 +76,7 @@ libraries, clang/lld, and MPI, and clones the subprojects that the container's n
   gs://pentago-shards): the sharder, `iterate` for streaming them, and `strip` for dropping slices
 - `pentago/gcs/` — Google Cloud Storage client (libcurl, service account JWT) used by the sharder
 - `subprojects/` — pinned external dependencies: meson wraps and build files
-- `third_party/` — freestanding libc++ headers for the wasm builds
+- `third_party/` — tinyformat, and freestanding libc++ headers for the wasm builds
 - `web/server/` — Node.js backend (Google Cloud Functions)
 - `web/client/` — Svelte + WebAssembly frontend
 

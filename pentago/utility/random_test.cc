@@ -28,6 +28,20 @@ template<class F> void uniform_test(const string& name, const Box<double> box, c
   ASSERT_LT(abs(dev - correct_dev), 0.01 * correct_dev);
 }
 
+// Goldens for threefry2x64 with 20 rounds, from tests/kat_vectors in Random123
+TEST(threefry) {
+  const auto u128 = [](const uint64_t lo, const uint64_t hi) { return uint128_t(hi) << 64 | lo; };
+  const uint64_t ones = -1;
+  const struct { uint128_t ctr, key, result; } goldens[] = {
+    {0, 0, u128(0xc2b6e3a8c2c69865, 0x6f81ed42f350084d)},
+    {u128(ones, ones), u128(ones, ones), u128(0xe02cb7c4d95d277a, 0xd06633d0893b8b68)},
+    {u128(0x243f6a8885a308d3, 0x13198a2e03707344), u128(0xa4093822299f31d0, 0x082efa98ec4e6c89),
+     u128(0x263c7d30bb0f0af1, 0x56be8361d3311526)},
+  };
+  for (const auto& g : goldens)
+    ASSERT_TRUE(threefry(g.key, g.ctr) == g.result);
+}
+
 TEST(float) {
   Random random(17);
   uniform_test("float", {0, 1}, [&]() { return random.uniform<float>(); });

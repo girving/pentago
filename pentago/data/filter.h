@@ -5,7 +5,7 @@
 // black and white can't both win, there is significant redundancy in this representation.
 // To make the redundancy easier for zlib or lzma compression to detect, we interleave
 // the bits of the two super_t's together as a filtering step.  This cuts the final size
-// by 10% or so; run filter-test for detailed results.
+// by 10% or so, as measured by filter-test (a Python script deleted in 2026-12).
 //
 // The rest of this file consists of failed experiments.
 #pragma once
