@@ -5,9 +5,6 @@
   "permissions": {
     "allow": [
       "WebSearch"
-    ],
-    "ask": [
-      "Edit(WORKSPACE)"
     ]
   },
   "sandbox": {
