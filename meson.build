@@ -209,8 +209,8 @@ foreach t : [
     ['halfsuper', 'mid', [high_check, tiled]],
     ['mid', 'mid', [high_check, tiled]],
     ['benchmark', 'mid', [high_check, tiled]],
-    ['cascade', 'cascade', cascade],
     ['shard_permute', 'shard', shard],
+    ['children17', 'cascade', cascade],
   ]
   test(t[0], executable(t[0] + '_test', ['pentago' / t[1] / t[0] + '_test.cc'], dependencies: [t[2], tests]),
        timeout: 300, workdir: root)
@@ -221,13 +221,17 @@ test('sharder', executable('sharder_test', ['pentago/shard/sharder_test.cc'],
                            dependencies: [shard, tests]),
      depends: [iterate, sharder], timeout: 300, workdir: root)
 
-# Solves several boards both ways, which needs more than the medium budget on slow CI runners
-test('tiled', executable('tiled_test', ['pentago/mid/tiled_test.cc'], dependencies: [high_check, tiled, tests]),
-     timeout: 900, workdir: root)
-# Tiled solves and up to 19 dense midsolves per board, too slow for the medium budget on CI
-test('children17', executable('children17_test', ['pentago/cascade/children17_test.cc'],
-                              dependencies: [cascade, tiled, tests]),
-     timeout: 900, workdir: root)
+# Slow binaries, with their tests dealt out to shards that run in parallel
+foreach t : [
+    ['cascade', 'cascade', cascade, 2],
+    ['tiled', 'mid', [high_check, tiled], 3],
+  ]
+  sharded = executable(t[0] + '_test', ['pentago' / t[1] / t[0] + '_test.cc'], dependencies: [t[2], tests])
+  foreach i : range(t[3])
+    test('@0@_@1@'.format(t[0], i), sharded, timeout: 300, workdir: root,
+         env: ['TEST_TOTAL_SHARDS=@0@'.format(t[3]), 'TEST_SHARD_INDEX=@0@'.format(i)])
+  endforeach
+endforeach
 test('full', executable('full_test', ['pentago/shard/full_test.cc'], dependencies: [curl, shard, tiled, tests]),
      timeout: 900, workdir: root)
 

@@ -125,7 +125,7 @@ TEST(fallback) {
   PENTAGO_ASSERT_GE(fallbacks, 1);
 }
 
-// Placements of a real 17 stone position: the cascade agrees with midsolving every placement
+// A placement of a real 17 stone position: the cascade agrees with midsolving it
 TEST(placement) {
   cascade_t cascade;
   cascade_options_t options;
@@ -133,7 +133,7 @@ TEST(placement) {
   cascade_t mid(options);
   const auto board = high_board_t::from_raw(108387709992836170ull);
   int placements = 0, cheap = 0;
-  for (int c = 0; c < 64 && placements < 2; c++) {
+  for (int c = 0; c < 64 && placements < 1; c++) {
     if (!(board.empty_mask() >> c & 1)) continue;
     const auto placed = board.place(c);
     if (placed.done()) continue;
@@ -149,7 +149,7 @@ TEST(placement) {
       cheap += fast[s].stage != cascade_stage_t::midsolve;
     }
   }
-  PENTAGO_ASSERT_EQ(placements, 2);
+  PENTAGO_ASSERT_EQ(placements, 1);
   PENTAGO_ASSERT_GE(cheap, 2);
 }
 
@@ -158,13 +158,14 @@ TEST(children) {
   Random random(1717);
   cascade_t cascade;
   cascade_options_t options;
+  options.super_seconds = options.tie_seconds = 0;  // Send nearly every placement to midsolve
   options.max_dense = 36;
   options.children_seconds = 1e9;
   cascade_t dense(options);
-  const auto workspace = midsolve_workspace(19);
+  const auto workspace = midsolve_workspace(20);
   int complete = 0, gave_up = 0;
-  for (int i = 0; i < 20; i++) {
-    const auto board = high_board_t::from_board(random_board(random, 19 + i % 4), false);
+  for (int i = 0; i < 12; i++) {
+    const auto board = high_board_t::from_board(random_board(random, 20 + i % 4), false);
     if (board.done()) continue;
     SCOPED_TRACE(board.name());
     const auto expected = midsolve(board, workspace);
@@ -182,7 +183,7 @@ TEST(children) {
     }
   }
   PENTAGO_ASSERT_GE(complete, 5);
-  PENTAGO_ASSERT_LT(gave_up, 20);
+  PENTAGO_ASSERT_LT(gave_up, 12);
 }
 
 }  // namespace

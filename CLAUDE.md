@@ -9,7 +9,8 @@ Meson, in the style of ~/mandelbrot: one top level `meson.build` lists every C++
     ./setup                                   # Configure build/{debug,release} (wipes build/)
     meson compile -C build/release            # Build everything, wasm and web client included
     meson test -C build/release               # Run all tests
-    meson test -C build/release tiled         # Run one test binary (tiled_test)
+    meson test -C build/release children17    # Run one test binary (children17_test)
+    meson test -C build/release 'tiled_*'     # Run every shard of a sharded one (tiled_test)
     build/release/tiled_test name1 name2      # Run specific tests within a binary, from the repo root
 
 Always test `build/release`: some tests are slow without optimizations. Plain `meson setup <dir>` is also

@@ -90,6 +90,12 @@ static int run_tests(const vector<string>& args) {
   const auto skip = [&chosen](const string& name) {
     return chosen.size() ? chosen.find(name) == chosen.end() : name.starts_with("DISABLED_");
   };
+
+  // Run a subset of the tests if meson.build splits this binary into shards, dealing them out round-robin
+  const auto env = [](const char* name, const int missing) { const char* s = getenv(name); return s ? atoi(s) : missing; };
+  const int shards = env("TEST_TOTAL_SHARDS", 1), shard = env("TEST_SHARD_INDEX", 0);
+  GEODE_ASSERT(0 <= shard && shard < shards);
+
   const auto count = [](const int n) { return tfm::format("%d %s", n, n == 1 ? "test" : "tests"); };
   wall_time_t total;
   slog("%s %s: %s", green("[==========]"), args[0], count(tests.size()));
@@ -100,10 +106,10 @@ static int run_tests(const vector<string>& args) {
       slog("%s %s", blue("[   SKIP   ]"), name);
 
   // Run non-skipped tests
-  int passed = 0;
+  int passed = 0, ticket = 0;
   vector<string> failed;
   for (const auto& [name, test] : tests) {
-    if (skip(name)) continue;
+    if (skip(name) || ticket++ % shards != shard) continue;
     slog("%s %s", green("[ RUN      ]"), name);
     const auto start = wall_time();
     bool good;

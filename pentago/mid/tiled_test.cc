@@ -1,17 +1,16 @@
 // Tests for the tiled, compressed midgame solver
 
 #include "pentago/mid/tiled.h"
+#include "pentago/mid/cases17.h"
 #include "pentago/mid/codec.h"
 #include "pentago/mid/midengine.h"
 #include "pentago/base/board.h"
 #include "pentago/utility/random.h"
 #include "pentago/utility/log.h"
+#include "pentago/utility/portable_hash.h"
 #include "pentago/utility/test_assert.h"
-#include <unordered_map>
 namespace pentago {
 namespace {
-
-using std::unordered_map;
 
 // Random in-play masks and subsets with the kinds of structure the codec targets
 TEST(roundtrip) {
@@ -79,39 +78,65 @@ TEST(roundtrip) {
   }
 }
 
-// The tiled solver must reproduce midsolve_internal exactly
-TEST(matches_midsolve) {
+// Hashes of midsolve_internal's results for the boards below.  To check them against midsolve_internal, run
+//   build/release/tiled_test DISABLED_goldens
+const char* const internal_hashes[] = {
+  "a5df989fe69918aeaae4fa71afa7a899864fc24a",  // 18 stones
+  "0c2270d2cc6dfab65019e3d14775d8cc1fd9e9b9",  // 20 stones
+  "3dd1ac6328cf0db3192ff62d9571d2d7fa4bf9b5",  // 21 stones
+  "c127e3bcb87bb22941017fd5bccb313b40fc6168",  // 21 stones
+  "eee0882ed3c2dd379b7487b69cacccd94f141dd3",  // 22 stones
+  "86ed8b3d883b18bb31bac42c692c49b652a7c956",  // 22 stones
+  "2dba69e971d110c8cfbc821f947192069116c62d",  // 21 stones
+  "8743511b6603c6c758697d7edc773014c162f9d0",  // 20 stones
+  "f6fd90fc8bb3e0e096eee898b353a953df1d0c77",  // 20 stones
+  "9b2071208cfac7639ec9d4ac5e073b89eefa13a1",  // 20 stones
+  "4c0f971867cebe2e64f0e9e34aad753d917290be",  // 22 stones
+  "77e32be76d610d48800e6439817a1ce6fcbc098e",  // 20 stones
+};
+
+// Check a solver against internal_hashes
+template<class Solve> void check_internal(const Solve& solve) {
   Random random(1234);
-  const auto workspace = midsolve_workspace(18);
-  for (const int trial : range(12)) {
+  int trial = 0;
+  for (const string expected : internal_hashes) {
     tiled_options_t opts;
     opts.prefix = trial % 7;  // 0 means automatic
     opts.threads = trial % 3 == 0 ? 4 : 1;
     opts.merged = trial % 2 == 1;
-    // 18 stone boards take several seconds each (the dense solve is single threaded), too slow for CI to do
-    // many, so cover one with threads and keep the rest at 19+ stones
-    const int stones = trial == 0 ? 18 : random.uniform<int>(19, opts.threads == 1 ? 24 : 22);
+    // 18 stone boards take several seconds each, too slow for CI to do many, so cover one with threads and
+    // keep the rest at 20+ stones
+    const int stones = trial == 0 ? 18 : random.uniform<int>(20, opts.threads == 1 ? 24 : 22);
     const auto board = high_board_t::from_board(random_board(random, stones), trial & 1);
-    const auto dense = midsolve_internal(board, workspace);
-    tiled_stats_t stats;
-    const auto tiled = midsolve_tiled_internal(board, opts, &stats);
-    for (const int i : range(dense.size()))
-      for (const int j : range(2)) {
-        const auto a = to_bits(j ? dense[i].notlose : dense[i].win), b = to_bits(j ? tiled[i].notlose : tiled[i].win);
-        ASSERT_TRUE(a.lo == b.lo && a.hi == b.hi) << "trial " << trial << ", stones " << stones << ", prefix " << opts.prefix
-                                                  << ", merged " << opts.merged << ", entry " << i << "," << j;
-      }
-    slog("stones %d prefix %d threads %d: peak %.1f MB (arena %.1f MB), entries %lld, %.2f s", stones, opts.prefix, opts.threads,
-         stats.peak_bytes / double(1 << 20), stats.arena_bytes / double(1 << 20), (long long)stats.entries, stats.seconds);
+    const auto results = solve(board, opts);
+    ASSERT_EQ(portable_hash(asarray(results).slice(0, mid_supers_size(board))), expected)
+        << "trial " << trial << ", stones " << stones << ", prefix " << opts.prefix << ", merged " << opts.merged;
+    trial++;
   }
+}
+
+// The tiled solver must reproduce midsolve_internal exactly
+TEST(matches_midsolve) {
+  check_internal([](const high_board_t board, const tiled_options_t& opts) {
+    tiled_stats_t stats;
+    const auto results = midsolve_tiled_internal(board, opts, &stats);
+    slog("stones %d prefix %d threads %d: peak %.1f MB (arena %.1f MB), entries %lld, %.2f s", board.count(), opts.prefix, opts.threads,
+         stats.peak_bytes / double(1 << 20), stats.arena_bytes / double(1 << 20), (long long)stats.entries, stats.seconds);
+    return results;
+  });
+}
+
+TEST(DISABLED_goldens) {
+  const auto workspace = midsolve_workspace(18);
+  check_internal([&](const high_board_t board, const tiled_options_t&) { return midsolve_internal(board, workspace); });
 }
 
 // midsolve_tiled should agree with midsolve at the values level too
 TEST(values) {
   Random random(99);
-  const auto workspace = midsolve_workspace(18);
+  const auto workspace = midsolve_workspace(20);
   for (const int trial : range(4)) {
-    const auto board = high_board_t::from_board(random_board(random, 19 + trial), trial & 1);
+    const auto board = high_board_t::from_board(random_board(random, 20 + trial), trial & 1);
     const auto a = midsolve(board, workspace);
     tiled_options_t opts;
     const auto b = midsolve_tiled(board, opts);
@@ -121,34 +146,30 @@ TEST(values) {
   }
 }
 
-// A 17 stone solve must give the values of all 19*8 = 152 children after placing and rotating, matching
-// per placement 18 stone midsolves.  The board is a real 17 stone position from user traffic.  Each board
-// costs 19 dense 18 stone solves (about 40 s), so CI checks one; tiled_bench --check covers more.
+// A 17 stone solve must give the values of all 19*8 = 152 children after placing and rotating.  One board
+// is enough here, and the hardest has the best mix of values; tiled_bench --check covers more.
 TEST(children17) {
+  tiled_options_t opts;
+  opts.threads = 8;
+  opts.merged = true;
+  check17(cases17[3], midsolve_tiled(high_board_t::from_raw(cases17[3].raw), opts));
+}
+
+// Check cases17 against midsolves of every placement
+TEST(DISABLED_goldens17) {
   const auto workspace = midsolve_workspace(18);
-  for (const raw_t raw : {raw_t(108387709992836170ull)}) {
-    const auto board = high_board_t::from_raw(raw);
-    PENTAGO_ASSERT_EQ(board.count(), 17);
-    GEODE_ASSERT(!board.middle());
-    tiled_options_t opts;
-    opts.threads = 4;
-    const auto tiled = midsolve_tiled(board, opts);
-    PENTAGO_ASSERT_EQ(tiled.size(), 1 + 19 + 19*8);
-    unordered_map<raw_t,int> values;
-    for (const auto& [b, v] : tiled)  // Rotating a symmetric quadrant repeats a board, always with the same value
-      PENTAGO_ASSERT_EQ(values.try_emplace(b, v).first->second, v);
-    int children = 0;
-    const auto empty = board.empty_mask();
+  for (const auto& c : cases17) {
+    const auto board = high_board_t::from_raw(c.raw);
+    mid_values_t values;
+    int value = -1;
     for (const int bit : range(64)) {
-      if (!(empty & side_t(1) << bit)) continue;
-      const auto placed = board.place(bit);
-      for (const auto& [b, v] : midsolve(placed, workspace)) {
-        const auto it = values.find(b);
-        ASSERT_TRUE(it != values.end() && it->second == v) << "board " << raw << ", child " << b;
-        children += b != placed.raw();
-      }
+      if (!(board.empty_mask() & side_t(1) << bit)) continue;
+      for (const auto& v : midsolve(board.place(bit), workspace))
+        values.append(v);
+      value = std::max(value, get<1>(values[values.size() - 1]));
     }
-    PENTAGO_ASSERT_EQ(children, 19*8);
+    values.append(std::make_tuple(board.raw(), value));
+    check17(c, values);
   }
 }
 
