@@ -190,13 +190,11 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
 
 ## Web server (web/server)
 
-- **Public URL is `https://perfect-pentago.net/backend/<board>`.** The site is the `perfect-pentago`
-  Firebase Hosting site in project `naml-148801` (moved from `pentago-b8241` in 2026-11; the project's
-  default site `naml-148801` is an unrelated personal homepage, never deploy to it). A hosting rewrite
-  sends `/backend/**` to the 1st gen function `pentago`, which strips the prefix (`board_name` in
-  `index.js`); the raw `cloudfunctions.net/pentago/<board>` URL still works. Firebase's CDN caches
-  successful responses for their one-year `max-age`; errors send `no-store`, since Firebase otherwise
-  caches them for 10 minutes. DNS for perfect-pentago.net is at Squarespace, not Cloud DNS.
+- **Public URL is `https://perfect-pentago.net/backend/<board>`.** `web/client/src/edge.js`, a Cloudflare
+  Worker, forwards it to the 1st gen function `pentago` in project `naml-148801`, which strips the prefix
+  (`board_name` in `index.js`); the raw `cloudfunctions.net/pentago/<board>` URL still works. Cloudflare
+  caches successful responses for their one-year `max-age`; errors send `no-store`. Test that caching on
+  the real domain: `workers.dev` addresses don't cache.
 - **Zero npm dependencies, by design.** Auth (`auth.js`), HTTP (`request.js`), logging (`log.js`), the
   LRU cache (`lru.js`), and xz decoding (`xz.js` + meson-built `xz.wasm`) are all small in-repo modules.
   Don't add packages; extend these instead. `package.json` stays because Cloud Functions requires it.
@@ -221,13 +219,22 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
 
 ## Web client (web/client)
 
-- Deploy with `./deploy` (stages, then `firebase deploy` to the `perfect-pentago` site); `./serve`
-  serves a staged build at http://127.0.0.1:8686 with the same isolation headers.
+- Hosted on Cloudflare since 2026-12-28 (moved from Firebase, which has no spending cap): static files are
+  free and unmetered, and only `/backend` runs the Worker, which on the free plan fails past 100,000
+  requests a day rather than costing money. Keep it on the free plan. It is the `perfect-pentago` Worker in
+  a personal account; `wrangler whoami` before deploying if several logins are around.
+- Deploy with `./deploy` (stages, then `wrangler deploy`); `./serve` serves a staged build at
+  http://127.0.0.1:8686 with the same isolation headers, without `/backend`. A new version also shows at
+  https://perfect-pentago.girving.workers.dev.
+- DNS is at Cloudflare; the registrar is Squarespace. Set in the dashboard, not in `wrangler.jsonc`: Always
+  Use HTTPS, the redirect from `www`, and Web Analytics off (it injects a script into pages by default, but
+  only for browser-like requests, so plain curl doesn't show it).
+- `firebase.json` describes the old Firebase site (`perfect-pentago` in project `naml-148801`), kept as a
+  fallback until it is turned off. The project's default site `naml-148801` is unrelated: never deploy to it.
 - One wasm module, `mid.wasm`, built with shared memory and atomics: it serves the cascade, dense
   midsolve, and tiled solver, single threaded solves included (no slower than a plain build).
-- Threads need cross-origin isolation: COOP `same-origin` and COEP `require-corp` in `firebase.json`
-  (Safari lacks `credentialless`). Firebase omits these headers on 304s, so a page cached from before
-  they were added stays unisolated until its bytes change.
+- Threads need cross-origin isolation: COOP `same-origin` and COEP `require-corp` in `public/_headers`
+  (Safari lacks `credentialless`).
 - Helper workers are started by the page (`start_helper` in `app.js`), not by `mid_worker.js`: some
   browsers, including the desktop app's built-in browser, can't start workers from a worker.
 - `app.js` runs one solve at a time, in workers it terminates afterwards: a 16 stone solve takes
@@ -238,11 +245,11 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
   two (`tie` in `tiled.h`), about 55% of the time; the times above are for both passes.
 - Caching: `index.html` loads `app.js?v=<hash>`, and the hash covers `app.js`, `mid_worker.js`,
   `mid_helper.js`, and `mid.wasm`, which all get the same `?v=`. Those are cached for a year; pages
-  keep Firebase's one hour default, and a reload picks up a deploy. Firebase ignores the query, so a
+  revalidate every time, so a reload picks up a deploy. The server ignores the query, so a
   page cached from before a deploy can still fetch a not-yet-loaded file's new version.
 - Phone layout is CSS only, below 800px: the menu is a label toggling a hidden checkbox. `details.html`
   and `404.html` each carry their own copy of the layout css from `cc/site.cc`.
-- `404.html` is what Firebase serves, with status 404, for any path matching no file (`./serve` does
+- `404.html` is what Cloudflare serves, with status 404, for any path matching no file (`./serve` does
   the same). It is static, with no script, and every url in it is absolute since it shows at any depth.
 - The built-in browser pane has run solves about 4x slower than node while the user was away from the
   Mac (likely throttling); time solves in node (`mid_sync.js`, run from a tree like the one

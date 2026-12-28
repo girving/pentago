@@ -29,7 +29,7 @@ const cache_set = (key, value) => {
 // never fetch the wasm at all.  17 stone boards use the cascade, then the tiled
 // solver on as many threads as the browser allows, and 16 stone boards go straight
 // to the tiled solver.  Helper workers need SharedArrayBuffer, which needs the
-// cross-origin isolation headers in firebase.json.  The page starts the
+// cross-origin isolation headers in public/_headers.  The page starts the
 // helpers on the worker's behalf (see spawn_helper in mid_sync.js).
 //
 // A 16 stone solve can take over a minute and over 400 MB, so there is only ever one

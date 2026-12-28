@@ -7,6 +7,7 @@ import { readFileSync } from 'fs'
 import { cascade, count_stones, midsolve, midsolve_tiled, instantiate } from './mid_sync.js'
 import all_games from './games.js'
 import pending from './pending.js'
+import edge from './edge.js'
 const min = Math.min
 const pow = Math.pow
 
@@ -115,6 +116,45 @@ async function test_site() {
   assert(urls.length > 9)
   for (const [, url] of urls)
     assert(/^\/(?!\/)/.test(url), '404.html has a relative url: ' + url)
+  // Cloudflare sends the same isolation and cache headers, and the HSTS that Firebase adds by itself
+  const rules = {}
+  let rule
+  for (const line of readFileSync('../public/_headers', 'utf8').split('\n').filter(l => l && l[0] != '#'))
+    if (line[0] == ' ')
+      rule.push(line.trim())
+    else
+      rule = rules[line] = []
+  const cached = ['! Cache-Control', 'Cache-Control: public, max-age=31536000, immutable']
+  const always = {...isolation, 'Strict-Transport-Security': 'max-age=31556926'}
+  assert.deepEqual(rules, {'/*': Object.entries(always).map(([k, v]) => k + ': ' + v),
+                           '/*.js': cached, '/*.wasm': cached})
+  for (const f of ['public/_headers', 'wrangler.jsonc', 'src/edge.js'])
+    assert(readFileSync('../stage', 'utf8').includes(f), f + ' is not staged')
+}
+
+async function test_edge() {
+  // The Cloudflare worker forwards /backend lookups without queries, and leaves the rest to static files
+  const origin = 'https://us-central1-naml-148801.cloudfunctions.net/pentago/'
+  const real = globalThis.fetch
+  const site = 'https://perfect-pentago.net'
+  const env = {ASSETS: {fetch: async request => 'asset ' + new URL(request.url).pathname}}
+  const get = (path, options) => edge.fetch(new Request(site + path, options), env)
+  try {
+    globalThis.fetch = async (url, {method, cf}) => {
+      assert.deepEqual(cf, {cacheEverything: true})
+      return method + ' ' + url
+    }
+    assert.equal(await get('/backend'), 'GET ' + origin)
+    assert.equal(await get('/backend/'), 'GET ' + origin)
+    assert.equal(await get('/backend/27m'), 'GET ' + origin + '27m')
+    assert.equal(await get('/backend/0?x=1'), 'GET ' + origin + '0')
+    assert.equal(await get('/backend/0', {method: 'HEAD'}), 'HEAD ' + origin + '0')
+    assert.equal((await get('/backend/0', {method: 'POST', body: 'x'})).status, 405)
+    assert.equal(await get('/backendx'), 'asset /backendx')
+    assert.equal(await get('/app.js'), 'asset /app.js')
+  } finally {
+    globalThis.fetch = real
+  }
 }
 
 async function test_wasm() {
@@ -334,8 +374,8 @@ const clear = '\x1b[00m'
 
 // Run all tests in series
 async function toplevel() {
-  let tests = [test_moves, test_done, test_known_values, test_rotator_paths, test_site, test_wasm, test_mid, test_tiled, test_cascade,
-               test_path]
+  let tests = [test_moves, test_done, test_known_values, test_rotator_paths, test_site, test_edge, test_wasm, test_mid,
+               test_tiled, test_cascade, test_path]
 
   // Restrict to specific tests if desired
   if (process.argv.length > 2) {

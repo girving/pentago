@@ -13,12 +13,12 @@ import http.server
 class Handler(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
-        # Cross-origin isolation, as in firebase.json, so the threaded solver runs locally
+        # Cross-origin isolation, as in public/_headers, so the threaded solver runs locally
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
         super().end_headers()
 
-    # Like firebase hosting, answer a path that matches no file with 404.html
+    # Like Cloudflare, answer a path that matches no file with 404.html
     def send_error(self, code, message=None, explain=None):
         if code != 404:
             return super().send_error(code, message, explain)

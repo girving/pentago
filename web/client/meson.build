@@ -31,7 +31,7 @@ helper = custom_target('helper', output: 'mid_helper.js', input: 'src/mid_helper
 
 # index.html loads app.js?v=<hash>, and app.js passes the same ?v=<hash> on to the worker, helper, and
 # wasm, where the hash covers all four files.  So every deploy that changes any of them moves all of
-# them to new urls, and they can be cached for a year (firebase.json) without ever mixing versions.
+# them to new urls, and they can be cached for a year (public/_headers) without ever mixing versions.
 index = custom_target('index', output: 'index.html', input: [app, worker, helper, wasm[0]], capture: true,
                       command: ['bash', '-c', '"$0" $(cat "$@" | shasum -a 256 | cut -c1-12)', site, '@INPUT@'],
                       build_by_default: true)

@@ -11,6 +11,6 @@ stage=$(mktemp -d)
 mkdir "$stage/public"
 cp $build/web/client/{index.html,counts.svg,favicon.svg,mid.wasm,app.js,mid_worker.js,mid_helper.js} \
    "$stage/public/"
-cp public/details.html public/404.html "$stage/public/"
-cp firebase.json .firebaserc "$stage/"
+cp public/details.html public/404.html public/_headers "$stage/public/"
+cp firebase.json .firebaserc wrangler.jsonc src/edge.js "$stage/"
 echo "$stage"

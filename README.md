@@ -72,7 +72,7 @@ Then build and test:
 
 ### Website
 
-The website [perfect-pentago.net](https://perfect-pentago.net) is a static Firebase frontend that
+The website [perfect-pentago.net](https://perfect-pentago.net) is a static frontend on Cloudflare that
 talks to a node.js Google Cloud Function.  To test and deploy the server:
 
     cd web/server
@@ -81,12 +81,9 @@ talks to a node.js Google Cloud Function.  To test and deploy the server:
 
 To deploy the client:
 
-    cd pentago/web/client
+    cd web/client
+    wrangler login  # The first time
     ./deploy
-
-    # If there is an error like 'resolving hosting target of a site with no site name...', do
-    firebase logout
-    firebase login
 
 ## Algorithm summary
 

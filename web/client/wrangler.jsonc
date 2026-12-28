@@ -1,0 +1,20 @@
+// Cloudflare hosting for perfect-pentago.net: static files are served free and unmetered, and
+// src/edge.js forwards /backend to the lookup server.  Published by ./deploy.
+{
+  "name": "perfect-pentago",
+  "compatibility_date": "2026-12-27",
+  "main": "edge.js",
+  "workers_dev": true,
+  "routes": [
+    {"pattern": "perfect-pentago.net", "custom_domain": true},
+    {"pattern": "www.perfect-pentago.net", "custom_domain": true}
+  ],
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    // Only these paths run the worker.  Past 100,000 a day on the free plan, they fail rather than cost
+    // money, while static files keep working.
+    "run_worker_first": ["/backend", "/backend/*"]
+  }
+}

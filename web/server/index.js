@@ -39,7 +39,7 @@ exports.pentago = async (req, res) => {
     log.error('bad request %s', req.url)
     res.writeHead(404, {
       'content-type': 'text/plain; charset=utf-8',
-      'cache-control': 'no-store',  // Firebase Hosting would otherwise cache errors for 10 minutes
+      'cache-control': 'no-store',  // Errors must not stick in the CDN
       'x-content-type-options': 'nosniff'})
     res.end('bad url ' + req.url + ': expected (\\d+)m? representing valid board as described below\n\n' + usage)
     return
@@ -66,7 +66,7 @@ exports.pentago = async (req, res) => {
   log.info('response %s, elapsed %s s', board.name, elapsed)
   // Send reply, following cache advice at https://developers.google.com/speed/docs/best-practices/caching.
   // Values never change, so cache for a year.  max-age (not just expires) lets the
-  // Firebase Hosting CDN in front of perfect-pentago.net/backend cache responses too.
+  // Cloudflare CDN in front of perfect-pentago.net/backend cache responses too.
   res.writeHead(200, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'public, max-age=31536000',

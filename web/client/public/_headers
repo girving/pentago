@@ -1,0 +1,15 @@
+# Response headers for static files on Cloudflare (firebase.json is the Firebase equivalent).
+# Cross-origin isolation, which the threaded solver needs, and HTTPS only for a year, which Firebase
+# sends by itself
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Strict-Transport-Security: max-age=31556926
+
+# Loaded as ?v=<hash>, so cached for a year.  Replaces Cloudflare's default of revalidating every time.
+/*.js
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+/*.wasm
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
