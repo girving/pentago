@@ -39,7 +39,7 @@ The code is C++, with node.js for the backend server.  The main dependencies are
 * [meson](https://mesonbuild.com): Build system
 * zlib, liblzma, libcurl, and libcrypto: System libraries, found with pkg-config
 * [mpi](http://en.wikipedia.org/wiki/Message_Passing_Interface): OpenMPI, MPICH2, etc.  Optional.
-* [node.js >= 8.9](http://nodejs.org): Asynchronous javascript framework
+* [node.js >= 20](http://nodejs.org): Asynchronous javascript framework
 
 Meson downloads a few extra dependencies the first time it runs, at the versions pinned in
 `subprojects/*.wrap`.  After that builds work offline.
@@ -111,7 +111,7 @@ the second player.  Instead of computing the value of one board at a time, this
 using SSE instructions.  This also allowed the transposition tables to take advantage
 of the full 2048 element symmetry group of all global+local transpositions.  With
 rotations eliminated, the supersolver managed to compute out to 17 ply, declaring the
-game up to that point a tie.  See `pentago/search/superengine.{h,cpp}` for the core
+game up to that point a tie.  See `pentago/search/superengine.{h,cc}` for the core
 algorithm.
 
 Parallelizing the engine would get further, but I still thought the
@@ -197,7 +197,7 @@ Email me if you have questions at <irving@naml.us>!
 ### Data
 
 The total computed database size was 3.7 TB, using custom formats accessible using the code.
-[`data/edison/final.txt`](https://github.com/girving/pentago/tree/master/data/edison/final.txt) shows the
+[`data/final.txt`](https://github.com/girving/pentago/blob/main/data/final.txt) shows the
 list of files and sizes.  Slice 18 (1.95 TB) was deleted in 2026 once the website solved 17 stone
 positions itself, leaving 2.35 TB.  There are three types of files:
 

@@ -78,7 +78,7 @@ libraries, clang/lld, and MPI, and clones snappy, which the container's network 
 - `subprojects/` — pinned external dependencies: meson wraps and build files
 - `third_party/` — tinyformat, and freestanding libc++ headers for the wasm builds
 - `web/server/` — Node.js backend (Google Cloud Functions)
-- `web/client/` — Svelte + WebAssembly frontend
+- `web/client/` — JavaScript + WebAssembly frontend
 
 ## IMPORTANT: Do not commit until the user has reviewed the code
 
