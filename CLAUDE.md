@@ -215,6 +215,9 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
 - A lookup reads two ranges per 8^4 block, 21 on average and 46 at most in tests. A board about to rotate always
   needs just one block, since rotating a quadrant only changes the local rotation.
 - Workers run even for cached responses, so `backend.js` uses the Cache API itself, keyed by canonical board.
+- The bucket has an indefinite lock (rule `keep-all`), so files can't be overwritten or deleted, though new ones
+  can be added: the worker's R2 binding can write, as Cloudflare has no read-only kind. To replace files, first run
+  `wrangler r2 bucket lock remove pentago --name keep-all`, and add the lock back afterwards.
 - `pentago/blocks/codec.h` and `model.bin` are part of the file format: any change to the codec's arithmetic
   makes the files in R2 unreadable. `convert_test` pins a hash of the encoder's output.
 - `convert` rereads every chunk it writes. All of slices 0-16 take 48 Arm Neoverse N1 cores about 5 hours; run
