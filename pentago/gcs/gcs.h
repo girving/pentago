@@ -1,14 +1,16 @@
 // Google Cloud Storage access via libcurl + service account JWT auth
 //
 // Provides gcs_download() for reading whole objects and gcs_upload() for writes.
-// Authentication uses a service account JSON key file with RS256 JWT signing.
+// Authentication uses either a service account JSON key file with RS256 JWT signing, or the credentials of the
+// Google Cloud machine we are running on.
 #pragma once
 
 #include "pentago/utility/array.h"
 #include <cstdint>
 namespace pentago {
 
-// Initialize GCS auth from a service account JSON key file.
+// Initialize GCS auth from a service account JSON key file, or from this machine's own service account if
+// credentials_path is "metadata".
 // Must be called before any GCS operations. Not thread-safe.
 void gcs_init(const string& credentials_path);
 

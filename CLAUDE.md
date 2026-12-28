@@ -76,11 +76,11 @@ libraries, clang/lld, and MPI, and clones snappy, which the container's network 
 - `pentago/mpi/` — MPI distributed computation
 - `pentago/shard/` — shuffled ML training shards of win/tie/loss values (slices 0-17, in
   gs://pentago-shards): the sharder, `iterate` for streaming them, and `strip` for dropping slices
-- `pentago/gcs/` — Google Cloud Storage client (libcurl, service account JWT) used by the sharder
+- `pentago/gcs/` — Google Cloud Storage client (libcurl, service account JWT) used by the sharder and `convert`
 - `subprojects/` — pinned external dependencies: meson wraps and build files
 - `third_party/` — tinyformat, and freestanding libc++ headers for the wasm builds
 - `pentago/blocks/` — recompressed values for fast single lookups: file format (`format.md`), codec, its
-  trained model, and the wasm decoder
+  trained model, the wasm decoder, and `convert`, which makes the files
 - `web/worker/` — Cloudflare worker that answers lookups from R2
 - `web/server/` — the older Node.js backend (Google Cloud Functions), whose board code the worker shares
 - `web/client/` — JavaScript + WebAssembly frontend
@@ -207,7 +207,10 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
   needs just one block, since rotating a quadrant only changes the local rotation.
 - Workers run even for cached responses, so `backend.js` uses the Cache API itself, keyed by canonical board.
 - `pentago/blocks/codec.h` and `model.bin` are part of the file format: any change to the codec's arithmetic
-  makes the files in R2 unreadable.
+  makes the files in R2 unreadable. `convert_test` pins a hash of the encoder's output.
+- `convert` rereads every chunk it writes. All of slices 0-16 take 48 Arm Neoverse N1 cores about 5 hours; run
+  it on a Google Cloud machine in us-central1 with `--credentials metadata`, as the input is there. A slice
+  can't be resumed, so expect to lose work on spot machines.
 - Tests: `meson test -C build/release worker_unit`. To run the real worker locally, `wrangler dev --local` in a
   directory from `web/client/stage`, after filling its simulated bucket with
   `wrangler r2 object put pentago/slice-N.blocks --file ... --local`.

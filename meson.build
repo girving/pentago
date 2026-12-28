@@ -138,6 +138,13 @@ gcs = declare_dependency(
                        dependencies: [crypto, curl, data]),
     dependencies: [data])
 
+
+# Block files for the backend, read by web/worker
+blocks = declare_dependency(
+    link_with: library('blocks', ['pentago/blocks/output.cc', 'pentago/blocks/pack.cc'],
+                       dependencies: [crypto, curl, end]),
+    dependencies: [end])
+
 executable('roundtrip', ['pentago/data/roundtrip.cc'], dependencies: [data, end_options])
 executable('meaningless', ['pentago/end/meaningless.cc'], dependencies: [end])
 executable('make-indices', ['pentago/end/make-indices.cc'], dependencies: [high])
@@ -157,6 +164,9 @@ iterate = executable('iterate', ['pentago/shard/iterate.cc'], dependencies: [sha
 
 # Drop high slices from shard files, verifying each output
 executable('strip', ['pentago/shard/strip.cc'], dependencies: [shard])
+
+# Convert supertensor files to block files
+convert = executable('convert', ['pentago/blocks/convert.cc'], dependencies: [blocks, gcs])
 
 # Run by hand, since it needs credentials
 executable('gcs_sharder_test', ['pentago/gcs/gcs_sharder_test.cc'],
@@ -186,6 +196,7 @@ foreach t : [
     ['mpmc_queue', 'gcs', utility],
     ['stream', 'gcs', gcs],
     ['gcs', 'gcs', gcs],
+    ['pack', 'blocks', blocks],
   ]
   test(t[0], executable(t[0] + '_test', ['pentago' / t[1] / t[0] + '_test.cc'], dependencies: [t[2], tests]),
        timeout: 60, workdir: root)
@@ -221,6 +232,9 @@ test('sharder', executable('sharder_test', ['pentago/shard/sharder_test.cc'],
                                       '-DITERATE="' + iterate.full_path() + '"'],
                            dependencies: [shard, tests]),
      depends: [iterate, sharder], timeout: 300, workdir: root)
+test('convert', executable('convert_test', ['pentago/blocks/convert_test.cc'],
+                           cpp_args: ['-DCONVERT="' + convert.full_path() + '"'], dependencies: [blocks, tests]),
+     depends: [convert], timeout: 300, workdir: root)
 
 # Slow binaries, with their tests dealt out to shards that run in parallel
 foreach t : [

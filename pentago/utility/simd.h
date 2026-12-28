@@ -191,6 +191,72 @@ static inline u8x16 swizzle(const u8x16 table, const u8x16 index) {
 #endif
 }
 
+// Is every byte nonzero?
+static inline bool all_nonzero(const u8x16 v) {
+#if PENTAGO_NEON
+  return vminvq_u8((uint8x16_t)v) != 0;
+#elif PENTAGO_WASM_SIMD
+  return wasm_i8x16_all_true((v128_t)v);
+#else
+  return is_zero((u8x16)(v == 0));
+#endif
+}
+
+// Lanes 0 to 7 and 8 to 15, sign extended
+static inline i16x8 widen_lo(const i8x16 v) {
+#if PENTAGO_NEON
+  return (i16x8)vmovl_s8(vget_low_s8((int8x16_t)v));
+#elif PENTAGO_WASM_SIMD
+  return (i16x8)wasm_i16x8_extend_low_i8x16((v128_t)v);
+#elif PENTAGO_SSE4
+  return (i16x8)_mm_cvtepi8_epi16((__m128i)v);
+#else
+  return (i16x8)__builtin_shufflevector(v, v, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7) >> 8;
+#endif
+}
+static inline i16x8 widen_hi(const i8x16 v) {
+#if PENTAGO_NEON
+  return (i16x8)vmovl_high_s8((int8x16_t)v);
+#elif PENTAGO_WASM_SIMD
+  return (i16x8)wasm_i16x8_extend_high_i8x16((v128_t)v);
+#else
+  return (i16x8)__builtin_shufflevector(v, v, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15) >> 8;
+#endif
+}
+
+// Sums of signed bytes, clamped to [-128, 127]
+static inline u8x16 add_saturate(const u8x16 a, const u8x16 b) {
+#if PENTAGO_NEON
+  return (u8x16)vqaddq_s8((int8x16_t)a, (int8x16_t)b);
+#elif PENTAGO_WASM_SIMD
+  return (u8x16)wasm_i8x16_add_sat((v128_t)a, (v128_t)b);
+#elif PENTAGO_SSE4
+  return (u8x16)_mm_adds_epi8((__m128i)a, (__m128i)b);
+#else
+  // If the sum's sign differs from both arguments', clamp towards theirs
+  const u8x16 s = a + b, over = (u8x16)((i8x16)((s ^ a) & (s ^ b)) < 0);
+  return (s & ~over) | ((127 + (a >> 7)) & over);
+#endif
+}
+
+// Lanes of lo then hi, clamped to signed bytes
+static inline u8x16 narrow_saturate(const i16x8 lo, const i16x8 hi) {
+#if PENTAGO_NEON
+  return (u8x16)vcombine_s8(vqmovn_s16((int16x8_t)lo), vqmovn_s16((int16x8_t)hi));
+#elif PENTAGO_WASM_SIMD
+  return (u8x16)wasm_i8x16_narrow_i16x8((v128_t)lo, (v128_t)hi);
+#elif PENTAGO_SSE4
+  return (u8x16)_mm_packs_epi16((__m128i)lo, (__m128i)hi);
+#else
+  u8x16 r;
+  for (int i = 0; i < 16; i++) {
+    const int x = i < 8 ? lo[i] : hi[i - 8];
+    r[i] = uint8_t(x < -128 ? -128 : x > 127 ? 127 : x);
+  }
+  return r;
+#endif
+}
+
 // Spread consecutive bits of a stream over the set bits of mask, lowest first: pdep on 128 bits.
 // The bits start at bit pos of p, which must be readable for 17 bytes past byte pos / 8.
 static inline u64x2 deposit(const uint8_t* p, const uint64_t pos, const u64x2 mask) {

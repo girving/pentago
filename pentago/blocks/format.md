@@ -5,6 +5,11 @@ Values of all positions with up to 16 stones, for single board lookups by the Cl
 whose 8^4 blocks they split into chunks of up to 4^4 entries, each coded by itself with `codec.h`.
 They live in the R2 bucket `pentago`, next to a copy of `model.bin`, without which they can't be read.
 
+`convert` makes them, checking that every chunk decodes to the original values before writing it:
+
+    build/release/convert data /some/directory 0 1 2 3
+    build/release/convert --credentials metadata gs://pentago-us-central1 r2:<account id>:pentago 16
+
 All integers are little endian. Slice `N` has two files:
 
 **`slice-N.blocks`**: a 64 byte header, then one record per 8^4 block, in any order. A record is the

@@ -115,6 +115,9 @@ static size_t write_to_string(char* ptr, size_t size, size_t nmemb, void* userda
   return size * nmemb;
 }
 
+// Ask for this machine's service account instead of using a key file
+static bool use_metadata = false;
+
 static string get_bearer_token() {
   {
     lock_guard<mutex> lock(token_mutex);
@@ -122,27 +125,39 @@ static string get_bearer_token() {
       return cached_token;
   }
 
-  const string jwt = make_jwt();
-  const string post_data = "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer"
-                           "&assertion=" + jwt;
+  string post_data;
+  if (!use_metadata)
+    post_data = "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=" + make_jwt();
 
   CURL* curl = curl_easy_init();
   GEODE_ASSERT(curl);
   string response;
-  curl_easy_setopt(curl, CURLOPT_URL, "https://oauth2.googleapis.com/token");
-  curl_easy_setopt(curl, CURLOPT_POSTFIELDS, post_data.c_str());
+  curl_slist* headers = nullptr;
+  if (use_metadata) {
+    headers = curl_slist_append(headers, "Metadata-Flavor: Google");
+    curl_easy_setopt(curl, CURLOPT_URL, "http://metadata.google.internal/computeMetadata/v1/instance/"
+                                        "service-accounts/default/token");
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+  } else {
+    curl_easy_setopt(curl, CURLOPT_URL, "https://oauth2.googleapis.com/token");
+    curl_easy_setopt(curl, CURLOPT_POSTFIELDS, post_data.c_str());
+  }
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_to_string);
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
   const CURLcode res = curl_easy_perform(curl);
+  curl_slist_free_all(headers);
   curl_easy_cleanup(curl);
   if (res != CURLE_OK) die("gcs: token exchange failed: %s", curl_easy_strerror(res));
 
   const string token = json_string(response, "access_token");
   if (token.empty()) die("gcs: no access_token in token response");
 
+  // The metadata server hands out one token until shortly before it expires, so ask it again often
+  const int lifetime = use_metadata ? 300 : 3600;
+
   lock_guard<mutex> lock(token_mutex);
   cached_token = token;
-  token_expiry = time(nullptr) + 3600;
+  token_expiry = time(nullptr) + lifetime;
   return cached_token;
 }
 
@@ -229,6 +244,10 @@ static string url_encode(const string& s) {
 
 void gcs_init(const string& credentials_path) {
   curl_global_init(CURL_GLOBAL_DEFAULT);
+  if (credentials_path == "metadata") {
+    use_metadata = true;
+    return;
+  }
   ifstream f(credentials_path);
   if (!f.good()) die("gcs: can't open credentials file: %s", credentials_path);
   const string json((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());

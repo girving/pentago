@@ -345,6 +345,63 @@ static inline int simd_check(void (*fail)(const char* what)) {
     check(ok, "swizzle");
   }
 
+  // all_nonzero: all ones, and one zero or single bit byte in every lane
+  {
+    bool ok = all_nonzero(~u8x16{}) && !all_nonzero(u8x16{});
+    for (int i = 0; i < 16; i++)
+      for (int b = -1; b < 8; b++) {
+        u8x16 x = ~u8x16{};
+        x[i] = b < 0 ? 0 : uint8_t(1 << b);
+        ok &= all_nonzero(x) == (b >= 0);
+      }
+    check(ok, "all_nonzero");
+  }
+
+  // Signed widening: every byte value in every lane
+  {
+    bool ok = true;
+    for (int rot = 0; rot < 16; rot++)
+      for (int base = 0; base < 256; base += 16) {
+        i8x16 x;
+        for (int i = 0; i < 16; i++) x[i] = int8_t(base + (i + rot) % 16);
+        const i16x8 lo = widen_lo(x), hi = widen_hi(x);
+        for (int i = 0; i < 8; i++) ok &= lo[i] == x[i] && hi[i] == x[i + 8];
+      }
+    check(ok, "widen_lo/hi");
+  }
+
+  // Saturating signed sums: every pair of byte values
+  {
+    bool ok = true;
+    for (int a = 0; a < 256; a++)
+      for (int base = 0; base < 256; base += 16) {
+        u8x16 y;
+        for (int i = 0; i < 16; i++) y[i] = uint8_t(base + i);
+        const u8x16 r = add_saturate(splat<u8x16>(uint8_t(a)), y);
+        for (int i = 0; i < 16; i++) {
+          const int s = int8_t(a) + int8_t(y[i]);
+          ok &= int8_t(r[i]) == (s < -128 ? -128 : s > 127 ? 127 : s);
+        }
+      }
+    check(ok, "add_saturate");
+  }
+
+  // Saturating signed narrowing: every 16 bit value in both halves
+  {
+    bool ok = true;
+    const auto clamp = [](const int x) { return x < -128 ? -128 : x > 127 ? 127 : x; };
+    for (int base = 0; base < 65536; base += 8) {
+      i16x8 a, b;
+      for (int i = 0; i < 8; i++) {
+        a[i] = int16_t(base + i);
+        b[i] = int16_t(~(base + i));
+      }
+      const u8x16 r = narrow_saturate(a, b);
+      for (int i = 0; i < 8; i++) ok &= int8_t(r[i]) == clamp(a[i]) && int8_t(r[i + 8]) == clamp(b[i]);
+    }
+    check(ok, "narrow_saturate");
+  }
+
   // deposit: masks from empty to full, at every bit offset
   {
     bool ok = true;
