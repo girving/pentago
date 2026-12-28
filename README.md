@@ -76,7 +76,8 @@ limits except storage, so heavy use makes lookups fail for the rest of the day r
 deploy both parts:
 
     cd web/client
-    wrangler login  # The first time
+    # The first time.  Plain `wrangler login` asks for far more, including billing and email.
+    wrangler login --scopes account:read user:read workers_scripts:write workers_routes:write zone:read
     ./deploy
 
 ## Algorithm summary

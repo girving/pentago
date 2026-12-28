@@ -240,6 +240,13 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
   free and unmetered, and only `/backend` runs the Worker, which on the free plan fails past 100,000
   requests a day rather than costing money. Keep it on the free plan. It is the `perfect-pentago` Worker in
   a personal account; `wrangler whoami` before deploying if several logins are around.
+- **Log in to wrangler with few permissions**, since it brings about 46 npm packages and keeps its login in a
+  plain file: `wrangler login --scopes account:read user:read workers_scripts:write workers_routes:write
+  zone:read`, plus `--device --browser=false` to approve it from a phone (the code lasts 5 minutes). That is
+  enough to deploy, custom domains included, but is refused by R2, KV, and D1, so it can't lift the bucket's
+  lock. It isn't limited to one Worker, and can deploy a Worker bound to the bucket. `wrangler` warns about
+  missing scopes: ignore it, and don't rerun plain `wrangler login` as it suggests. The `wrangler r2` commands
+  without `--local` need a plain `wrangler login`; go back to the narrow one afterwards.
 - Deploy with `./deploy` (stages, then `wrangler deploy`); `./serve` serves a staged build at
   http://127.0.0.1:8686 with the same isolation headers, without `/backend`. A new version also shows at
   https://perfect-pentago.girving.workers.dev.
