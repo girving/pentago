@@ -7,7 +7,8 @@
 // the bits of the two super_t's together as a filtering step.  This cuts the final size
 // by 10% or so, as measured by filter-test (a Python script deleted in 2026-12).
 //
-// The rest of this file consists of failed experiments.
+// Some failed experiments (causal filters, packing 5 values per byte, and wavelets) were deleted in
+// 2026-12, and are in git history.
 #pragma once
 
 #include "pentago/base/superscore.h"
@@ -17,12 +18,6 @@ namespace pentago {
 
 void interleave(RawArray<Vector<super_t,2>> data);
 void uninterleave(RawArray<Vector<super_t,2>> data);
-#ifndef __wasm__
-Array<uint8_t> compact(Array<Vector<super_t,2>> src);
-Array<Vector<super_t,2>> uncompact(Array<const uint8_t> src);
-void wavelet_transform(RawArray<Vector<super_t,2>,4> data);
-void wavelet_untransform(RawArray<Vector<super_t,2>,4> data);
-#endif  // !__wasm__
 
 // For inline use in loops elsewhere, here are the interleave primitives
 

@@ -1,5 +1,4 @@
 #include "pentago/data/filter.h"
-#include "pentago/utility/ceil_div.h"
 #include "pentago/utility/range.h"
 #include "pentago/utility/tests.h"
 namespace pentago {
@@ -46,35 +45,6 @@ TEST(interleave_bits) {
   Random random(1123);
   for (const int i __attribute__((unused)) : range(10000))
     check(vec(random_super(random), random_super(random)));
-}
-
-TEST(compact) {
-  Random random(8428123);
-  for (int i = 0; i < 10; i++) {
-    const auto src = random_supers(random, random.uniform(1000, 1200));
-    const auto small = compact(src.copy());
-    ASSERT_EQ(small.size(), ceil_div(256*src.size(), 5));
-    const auto dst = uncompact(small);
-    ASSERT_EQ(src, dst);
-  }
-}
-
-TEST(wavelet) {
-  Random random(9847224);
-  for (const int s0 : {3, 8}) {
-    for (const int s1 : {3, 8}) {
-      for (const int s2 : {3, 8}) {
-        for (const int s3 : {3, 8}) {
-          const auto shape = vec(s0,s1,s2,s3);
-          const auto data = random_supers(random, shape.product()).reshape_own(shape);
-          const auto save = data.copy();
-          wavelet_transform(data);
-          wavelet_untransform(data); 
-          ASSERT_EQ(data, save);
-        }
-      }
-    }
-  }
 }
 
 }  // namespace
