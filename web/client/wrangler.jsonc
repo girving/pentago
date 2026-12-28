@@ -19,7 +19,7 @@
   },
   // Board values (pentago/blocks/format.md)
   "r2_buckets": [{"binding": "BLOCKS", "bucket_name": "pentago"}],
-  // Counts R2 reads, to stay within the free allowance (web/worker/backend.js)
-  "durable_objects": {"bindings": [{"name": "BUDGET", "class_name": "Budget"}]},
-  "migrations": [{"tag": "v1", "new_sqlite_classes": ["Budget"]}]
+  // Looks up boards, and counts R2 reads to stay within the free allowance (web/worker/backend.js)
+  "durable_objects": {"bindings": [{"name": "LOOKUPS", "class_name": "Lookups"}]},
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["Lookups"]}]
 }

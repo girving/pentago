@@ -1,48 +1,34 @@
-// Board value lookups at /backend/<board>, answered by the Cloudflare worker itself from block files in R2
+// Board value lookups at /backend/<board>, answered by Cloudflare itself from block files in R2
 //
-// Costs are bounded: past 100,000 requests a day the free plan stops running the worker, and before reading
-// anything from R2 a lookup must get all its reads approved by Budget, which allows few enough a day to stay
-// within R2's free allowance.
+// The worker checks requests and its cache, and passes real lookups to durable objects, Lookups, since
+// decoding needs more than the 10 ms of CPU that the free plan gives a worker.  Durable objects get 30 s.
+//
+// Costs are bounded: past 100,000 requests a day the free plan stops running the worker, and Lookups reads
+// few enough times a day from R2 to stay within R2's free allowance.
 
 import board_t from '../server/board.js'
-import { blocks, max_slice, slice_needed } from './blocks.js'
+import { blocks, max_slice, reads_per_block, slice_needed } from './blocks.js'
 
 const day_ms = 24 * 60 * 60 * 1000
 
 // R2 reads allowed per day (UTC).  R2 includes 10 million a month, and 31 days of this are 9.3 million.
 export const daily_reads = 300000
 
-// Durable object that counts R2 reads.  There is one instance, so its count covers the whole world.
-export class Budget {
-  constructor(ctx) {
-    this.storage = ctx.storage
-  }
+// Lookups are spread over this many durable objects, since each does only about 6 reads at a time, and a
+// lookup needs about 20.  Each may do its share of the day's reads.
+export const objects = 16
 
-  // POST /<reads> answers 200 if that many more reads are allowed today, and counts them, or 429 if not.
-  // Requests don't interleave between the get and the put: the runtime holds back others while storage is busy.
-  async fetch(request) {
-    const reads = +new URL(request.url).pathname.slice(1)
-    if (!(Number.isInteger(reads) && reads > 0))
-      return new Response(null, {status: 400})
-    const day = Math.floor(Date.now() / day_ms)
-    const last = await this.storage.get('used')
-    const used = (last?.day == day ? last.reads : 0) + reads
-    if (used > daily_reads)
-      return new Response(null, {status: 429})
-    await this.storage.put('used', {day, reads: used})
-    return new Response(null)
-  }
-}
+// Lookups of more blocks than this are shared by two objects, so that fewer reads wait for others
+const max_alone = 6
+
+// For half a minute after a deploy, objects can run different versions.  Change this whenever plan in blocks.js
+// would order blocks or boards differently, so that they don't share lookups.
+const protocol = '1'
+
+// Object i.  Most lookups wait on R2, so stay near the bucket.
+const stub = (env, i) => env.LOOKUPS.get(env.LOOKUPS.idFromName('lookups-' + i), {locationHint: 'wnam'})
 
 const failure = (status, message) => Object.assign(Error(message), {status})
-
-async function spend(env, reads) {
-  const {status} = await env.BUDGET.get(env.BUDGET.idFromName('budget')).fetch('https://budget/' + reads, {method: 'POST'})
-  if (status == 429)
-    throw failure(503, 'the daily limit on lookups has been reached, and resets at midnight UTC')
-  if (status != 200)
-    throw Error('budget failed with status ' + status)
-}
 
 async function read(env, file, offset, size) {
   const object = await env.BLOCKS.get(file, {range: {offset, length: size}})
@@ -52,33 +38,80 @@ async function read(env, file, offset, size) {
   return data
 }
 
-const text = {'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff'}
-
-// Given an instance of blocks.wasm and the usage message, make a function to answer a GET for
-// /backend/<name>, where the name is empty for just /backend.
-function backend(instance, usage) {
+// Make the durable object class that looks up boards, given an instance of blocks.wasm.  Only one copy of
+// each object exists in the world, so their counts cover all R2 reads.
+export function lookups(instance) {
   const plan = blocks(instance)
 
-  // Values of a board and its children, trying once more if a read fails or returns corrupt data
-  async function lookup(board, env) {
-    const needed = slice_needed(board)
-    if (needed > max_slice)
-      throw failure(400, 'board ' + board.name + ' has ' + board.count + ' stones and needs slice ' + needed +
-                         ' > ' + max_slice + ', and should be computed locally')
-    const {reads, run} = plan(board)
-    for (let attempt = 1;; attempt++) {
-      if (reads)
-        await spend(env, reads)
+  return class Lookups {
+    constructor(ctx, env) {
+      this.storage = ctx.storage
+      this.env = env
+    }
+
+    // Count reads we are about to do, or fail if that is too many for today.  Requests don't interleave
+    // between the get and the put: the runtime holds back others while storage is busy.
+    async spend(reads) {
+      const day = Math.floor(Date.now() / day_ms)
+      const last = await this.storage.get('used')
+      const used = (last?.day == day ? last.reads : 0) + reads
+      if (used > daily_reads / objects)
+        throw failure(503, 'the daily limit on lookups has been reached, and resets at midnight UTC')
+      await this.storage.put('used', {day, reads: used})
+    }
+
+    // Look up blocks lo to hi-1 of a planned lookup, trying once more if a read fails or returns corrupt data
+    async look_up({look_up}, name, lo, hi) {
+      for (let attempt = 1;; attempt++) {
+        if (lo < hi)
+          await this.spend(reads_per_block * (hi - lo))
+        try {
+          return await look_up((...args) => read(this.env, ...args), lo, hi)
+        } catch (e) {
+          console.error('lookup of', name, 'failed on attempt', attempt, e.message)
+          if (attempt == 2)
+            throw e
+        }
+      }
+    }
+
+    // GET /<board>?object=<our number> answers with values as json, or an error message.  The worker has
+    // checked the board.  With ?from=<block>&protocol=<protocol> we do just the blocks from there on, for
+    // another object.
+    async fetch(request) {
       try {
-        return await run((...args) => read(env, ...args))
+        const {pathname, searchParams} = new URL(request.url)
+        const name = pathname.slice(1)
+        const planned = plan(new board_t(name))
+        const {count, finish} = planned
+        if (searchParams.has('from') && searchParams.get('protocol') != protocol)
+          throw failure(409, 'different version')
+        if (searchParams.has('from'))
+          return Response.json(await this.look_up(planned, name, +searchParams.get('from'), count))
+        const half = count > max_alone ? Math.ceil(count / 2) : count
+        const other = (+searchParams.get('object') + objects / 2) % objects
+        const rest = async () => {
+          const response = await stub(this.env, other).fetch('https://lookups/' + name + '?from=' + half + '&protocol=' + protocol)
+          if (response.status == 409)
+            return this.look_up(planned, name, half, count)
+          if (response.status != 200)
+            throw failure(response.status, await response.text())
+          return response.json()
+        }
+        const results = await Promise.all([this.look_up(planned, name, 0, half), half < count ? rest() : []])
+        return Response.json(finish(results.flat()))
       } catch (e) {
-        console.error('lookup of', board.name, 'failed on attempt', attempt, e.message)
-        if (attempt == 2)
-          throw e
+        return new Response(e.message, {status: e.status || 500})
       }
     }
   }
+}
 
+const text = {'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff'}
+
+// Given the usage message, make a function to answer a GET for /backend/<name>, where the name is empty for
+// just /backend.
+function backend(usage) {
   return async (name, url, env, ctx) => {
     if (!name)  // Cached only briefly, so deploys show up soon
       return new Response(usage, {headers: {...text, 'cache-control': 'public, max-age=3600'}})
@@ -102,13 +135,22 @@ function backend(instance, usage) {
     if (cached)
       return cached
 
-    let values
+    const needed = slice_needed(board)
+    if (needed > max_slice)
+      return fail(400, 'lookup failed: board ' + board.name + ' has ' + board.count + ' stones and needs slice ' +
+                       needed + ' > ' + max_slice + ', and should be computed locally\n')
+    let status = 500, values
     try {
-      values = await lookup(board, env)
+      const object = Math.floor(Math.random() * objects)
+      const answer = await stub(env, object).fetch('https://lookups/' + board.name + '?object=' + object)
+      status = answer.status
+      values = await answer.text()
     } catch (e) {
-      return fail(e.status || 500, 'lookup failed: ' + e.message + '\n')
+      values = e.message
     }
-    const response = new Response(JSON.stringify(values), {headers: {
+    if (status != 200)
+      return fail(status, 'lookup failed: ' + values + '\n')
+    const response = new Response(values, {headers: {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'public, max-age=31536000',  // Values never change
       'access-control-allow-origin': '*'}})         // All access from javascript is safe
@@ -118,8 +160,8 @@ function backend(instance, usage) {
 }
 
 // The whole worker.  It runs only for /backend and /backend/<board> (wrangler.jsonc), but passes on the rest.
-export function worker(instance, usage) {
-  const answer = backend(instance, usage)
+export function worker(usage) {
+  const answer = backend(usage)
   return {
     async fetch(request, env, ctx) {
       const {pathname} = new URL(request.url)

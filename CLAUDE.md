@@ -199,11 +199,21 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
   same responses as `web/server`. It is part of the site's one Cloudflare worker, so `web/client/deploy`
   publishes it (`web/client/wrangler.jsonc` has its bindings).
 - **Costs are bounded by design, so keep them so**: the free plan stops at 100,000 requests a day, and every
-  R2 read is first approved by `Budget`, a Durable Object that allows 300,000 a day to stay within R2's 10
-  million free reads a month. Past that, uncached lookups get a 503 until midnight UTC. Retries count too.
-- The free plan allows 10 ms of CPU per request (waiting is free). A lookup takes about 3 ms on the dev
-  Mac, 6 ms at worst, nearly all of it decoding chunks.
-- A lookup reads two ranges per 8^4 block, 21 on average and 44 at most in tests. A board about to rotate always
+  R2 read is first counted by one of 16 `Lookups` Durable Objects, which allow 300,000 a day in total to stay
+  within R2's 10 million free reads a month. Past that, uncached lookups get a 503 until midnight UTC.
+  Retries count too.
+  Durable Objects also stop, rather than cost money, past the free plan's 13,000 GB-s a day.
+- There are 16 objects because each does only about 6 R2 reads at a time: with one, 25 lookups at once took 32 s
+  each. An object does the whole lookup, because the free plan gives a worker only 10 ms of CPU per request
+  (waiting is free) but a Durable Object 30 s. They are placed near the bucket (western North America): from
+  across the Pacific, lookups done in the worker took 2.8 s at the median, and in an object 0.9 s.
+- **Response time is nearly all R2 reads.** Measured from an object, a read of an index entry takes about 100 ms and
+  one of data about 300 ms, whether it is 1.5 KB or 1 MB. So lookups of more than 6 blocks are shared by two
+  objects (0.8 s); sharing among more doesn't help, and nor would storing blocks in larger groups.
+- Cloudflare's CPUs are about 4 times slower than the dev Mac's at SIMD, and JavaScript there is 10 to 20
+  times slower, even once warm. So time changes there, not in node (`wrangler tail --format json` gives
+  `cpuTime`). A lookup takes about 10 ms of CPU per object at the median, up to about 45 ms.
+- A lookup reads two ranges per 8^4 block, 21 on average and 46 at most in tests. A board about to rotate always
   needs just one block, since rotating a quadrant only changes the local rotation.
 - Workers run even for cached responses, so `backend.js` uses the Cache API itself, keyed by canonical board.
 - `pentago/blocks/codec.h` and `model.bin` are part of the file format: any change to the codec's arithmetic

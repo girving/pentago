@@ -28,9 +28,10 @@ EXPORT(setup) void setup() {
 EXPORT(input_ptr) void* input_ptr() { return input; }
 EXPORT(chunk_ptr) void* chunk_ptr() { return &chunk; }
 
-// Decode a stored chunk of the given size.  Returns whether it is intact and is the chunk asked for
-EXPORT(decode) int decode(const int size, const int block, const int position) {
-  return decode_chunk(M, T, crc32, chunk, block, position, input, size, W);
+// Decode a stored chunk of the given size, up to entry last.  Returns whether it is intact and is the chunk
+// asked for
+EXPORT(decode) int decode(const int size, const int block, const int position, const int last) {
+  return decode_chunk(M, T, crc32, chunk, block, position, input, size, W, last);
 }
 
 // Value of one state of the last chunk decoded: 1 if the side to move wins, 0 for a tie, -1 for a loss

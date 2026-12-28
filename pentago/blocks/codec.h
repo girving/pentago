@@ -286,8 +286,9 @@ inline void setup(const Model& M, const Tables& t, const Chunk& c, Work& W) {
 }
 
 // Predict and code every state.  S.step(stage, group, cells, known mask, values) codes 16 lanes, where values
-// are 1 = win, 4 = loss, 0 = tie
-template<class S> inline void run(const Model& M, const Tables& t, const Chunk& c, Work& W, S& S_) {
+// are 1 = win, 4 = loss, 0 = tie.  Stops after entry last if that is given: entries only depend on earlier ones
+template<class S> inline void run(const Model& M, const Tables& t, const Chunk& c, Work& W, S& S_,
+                                  const int last = -1) {
   setup(M, t, c, W);
   const int* w = c.w;
   const int sl = slot(c.n);
@@ -507,6 +508,7 @@ template<class S> inline void run(const Model& M, const Tables& t, const Chunk& 
           stage(1);
           stage(2);
           stage(3);
+          if (e == last) return;
         }
       }
 }

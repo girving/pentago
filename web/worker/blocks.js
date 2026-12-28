@@ -81,11 +81,12 @@ export function locate(board) {
 
 // Lookups given an instance of blocks.wasm:
 //   const plan = blocks(instance)
-//   const {reads, run} = plan(board)
-//   const values = await run(get)
-// Here get(file, offset, size) resolves to a Uint8Array, and reads is how many times run will call it if
-// nothing fails.  The values are of the board, its children, and any others computed along the way: 1 if the
+//   const {count, look_up, finish} = plan(board)
+//   const values = finish(await look_up(get, 0, count))
+// Here get(file, offset, size) resolves to a Uint8Array.  look_up(get, lo, hi) calls it reads_per_block times
+// for each of blocks lo to hi-1 out of count, and results for successive ranges can be concatenated.  The values are of the board, its children, and any others computed along the way: 1 if the
 // player to move wins, 0 for a tie, and -1 for a loss.
+export const reads_per_block = 2
 export function blocks(instance) {
   const wasm = instance.exports
   wasm.setup()
@@ -138,11 +139,12 @@ export function blocks(instance) {
       if (bytes.length > max_chunk_bytes)
         throw Error('corrupt index: slice ' + slice + ', block ' + block + ', chunk ' + i)
       new Uint8Array(wasm.memory.buffer).set(bytes, input)
-      if (!wasm.decode(bytes.length, block, i))
+      if (!wasm.decode(bytes.length, block, i, max(...wanted.map(leaf => leaf.at.entry))))
         throw Error('corrupt chunk: slice ' + slice + ', block ' + block + ', chunk ' + i)
       for (const leaf of wanted)
         leaf.value = wasm.value(leaf.at.entry, leaf.at.rotations)
     }
+    return leaves.map(leaf => leaf.value)
   }
 
   return board => {
@@ -168,8 +170,10 @@ export function blocks(instance) {
     }
     traverse(board, true)
 
-    const run = async get => {
-      await Promise.all([...by_block.values()].map(leaves => read_block(leaves, get)))
+    const groups = [...by_block.values()]
+    const look_up = (get, lo, hi) => Promise.all(groups.slice(lo, hi).map(leaves => read_block(leaves, get)))
+    const finish = results => {
+      groups.forEach((leaves, i) => leaves.forEach((leaf, j) => { leaf.value = results[i][j] }))
       const values = {}
       for (const node of nodes) {
         if (node.children)
@@ -178,6 +182,6 @@ export function blocks(instance) {
       }
       return values
     }
-    return {reads: 2 * by_block.size, run}
+    return {count: groups.length, look_up, finish}
   }
 }

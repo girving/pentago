@@ -47,9 +47,11 @@ struct Crc32 {
   }
 };
 
-// Decode a stored chunk into W.T.  Returns whether it is intact and is the chunk asked for.
+// Decode a stored chunk into W.T.  Returns whether it is intact and is the chunk asked for.  If last is given,
+// entries after it may be left undecoded.
 inline bool decode_chunk(const Model& M, const Tables& T, const Crc32& crc32, const Chunk& chunk, const uint64_t block,
-                         const int position, const uint8_t* data, const int size, Work& W) {
+                         const int position, const uint8_t* data, const int size, Work& W,
+                         const int last = -1) {
   if (size < 4 + 1 || size > max_chunk_size) return false;
   uint32_t crc;
   memcpy(&crc, data, 4);
@@ -73,8 +75,8 @@ inline bool decode_chunk(const Model& M, const Tables& T, const Crc32& crc32, co
   if (p[0] >= KT || n < coded_overhead) return false;
   Dec dec{{}, p + coded_overhead, p + n, M.tab[slot(chunk.n)][p[0]], T};
   memcpy(dec.x, p + 1, 4 * NL);
-  run(M, T, chunk, W, dec);
-  return dec.ok();
+  run(M, T, chunk, W, dec, last);
+  return last >= 0 || dec.ok();  // The crc has been checked either way
 }
 
 }  // namespace pentago::blocks

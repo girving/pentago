@@ -7,7 +7,7 @@ import { readFileSync } from 'fs'
 import { crc32 } from 'zlib'
 import board_t from '../server/board.js'
 import all_games from '../server/games.js'
-import { Budget, daily_reads, worker } from './backend.js'
+import { daily_reads, lookups, objects, worker } from './backend.js'
 import { blocks, locate } from './blocks.js'
 
 const game_boards = () => all_games().flatMap(g => g.path).map(n => new board_t(n))
@@ -17,27 +17,42 @@ const blocks_wasm = new WebAssembly.Module(readFileSync(process.argv[2]))
 const recorded = JSON.parse(readFileSync(new URL('blocks.json', import.meta.url), 'utf8'))
 
 // Stand-ins for the parts of Cloudflare that the worker uses
-function fake_cloudflare(read) {
-  const stats = {reads: 0, cached: new Map(), pending: []}
-  const storage = new Map()
-  const budget = new Budget({storage: {get: async k => storage.get(k), put: async (k, v) => storage.set(k, v)}})
+function fake_cloudflare(read, change_url = url => url) {
+  const stats = {reads: 0, requests: 0, cached: new Map(), pending: []}
+  const storage = new Map()  // By object
+  const made = new Map()
   const env = {
     ASSETS: {fetch: async request => 'asset ' + new URL(request.url).pathname},
-    BUDGET: {idFromName: name => name, get: () => ({fetch: (...args) => budget.fetch(new Request(...args))})},
+    LOOKUPS: {idFromName: name => name, get: name => ({fetch: url => { stats.requests++; return object(name).fetch(new Request(change_url(url))) }})},
     BLOCKS: {get: async (file, {range: {offset, length}}) => {
       stats.reads++
       const data = await read(file, offset, length)
       return data && {arrayBuffer: async () => new Uint8Array(data).buffer}
     }}
   }
+  const ctx = {waitUntil: p => stats.pending.push(p)}
+  const Lookups = lookups(new WebAssembly.Instance(blocks_wasm))
+  const object = name => {
+    if (!made.has(name))
+      made.set(name, new Lookups({storage: {
+        get: async k => storage.get(name + ' ' + k),
+        put: async (k, v) => storage.set(name + ' ' + k, v)
+      }}, env))
+    return made.get(name)
+  }
+  // Pretend that every object has used some reads, and see how many they have used in total on a day
+  const set_used = (day, reads) => {
+    for (let i = 0; i < objects; i++)
+      storage.set('lookups-' + i + ' used', {day, reads})
+  }
+  const total_used = day => [...storage.values()].reduce((n, used) => n + (used.day == day ? used.reads : 0), 0)
   globalThis.caches = {default: {
     match: async key => stats.cached.get(key)?.clone(),
     put: async (key, response) => { stats.cached.set(key, response) }
   }}
-  const ctx = {waitUntil: p => stats.pending.push(p)}
-  const site = worker(new WebAssembly.Instance(blocks_wasm), 'usage')
+  const site = worker('usage')
   const get = (path, options) => site.fetch(new Request('https://perfect-pentago.net' + path, options), env, ctx)
-  return {get, stats, storage, budget}
+  return {get, stats, set_used, total_used}
 }
 
 const recorded_read = (file, offset, length) => {
@@ -58,8 +73,10 @@ async function quietly(f) {
   }
 }
 
+const today = () => Math.floor(Date.now() / (24 * 60 * 60 * 1000))
+
 async function test_backend() {
-  const {get, stats, storage} = fake_cloudflare(recorded_read)
+  const {get, stats, total_used} = fake_cloudflare(recorded_read)
   let reads = 0
   for (const {board, values, reads: r} of recorded) {
     const response = await get('/backend/' + board)
@@ -70,8 +87,13 @@ async function test_backend() {
     assert.deepEqual(await response.json(), values)
     reads += r.length
     assert.equal(stats.reads, reads)
-    assert.equal(storage.get('used').reads, reads)  // Every read was counted
+    assert.equal(total_used(today()), reads)  // Every read was counted
   }
+
+  // Large lookups were shared, and small ones weren't
+  assert(recorded.some(r => r.reads.length > 12) && recorded.some(r => r.reads.length <= 12))
+  const shared = recorded.filter(r => r.reads.length > 12).length
+  assert.equal(stats.requests, 2 * shared + recorded.length - shared)
 
   // From now on they come from the cache, whatever the spelling
   await Promise.all(stats.pending)
@@ -106,35 +128,46 @@ async function test_backend() {
 async function test_budget() {
   // Once the day's reads are used up, lookups fail without reading anything, until the next day
   const {board, reads: {length: n}} = recorded.at(-1)
-  const {get, stats, storage, budget} = fake_cloudflare(recorded_read)
-  const day = Math.floor(Date.now() / (24 * 60 * 60 * 1000))
-  storage.set('used', {day, reads: daily_reads - n + 1})
+  const {get, stats, set_used, total_used} = fake_cloudflare(recorded_read)
+  const limit = daily_reads / objects
+  const day = today()
+  set_used(day, limit - 1)
   const response = await get('/backend/' + board)
   assert.equal(response.status, 503)
   assert.equal(response.headers.get('cache-control'), 'no-store')
   assert.match(await response.text(), /daily limit/)
   assert.equal(stats.reads, 0)
   assert.equal(stats.cached.size, 0)
-  storage.set('used', {day, reads: daily_reads - n})
+  assert.equal(total_used(day), objects * (limit - 1))
+  set_used(day, limit - n)
   assert.equal((await get('/backend/' + board)).status, 200)
-  assert.deepEqual(storage.get('used'), {day, reads: daily_reads})
-  storage.set('used', {day: day - 1, reads: daily_reads})
-  assert.equal((await budget.fetch(new Request('https://budget/7', {method: 'POST'}))).status, 200)
-  assert.deepEqual(storage.get('used'), {day, reads: 7})
-  for (const bad of ['', '0', '-1', '1.5', 'x'])
-    assert.equal((await budget.fetch(new Request('https://budget/' + bad, {method: 'POST'}))).status, 400)
+  assert.equal(total_used(day), objects * (limit - n) + n)
+  stats.cached.clear()
+  set_used(day - 1, limit)
+  assert.equal((await get('/backend/' + board)).status, 200)
+  assert.equal(total_used(day), n)
   assert(31 * daily_reads < 10e6)  // R2's free allowance per month
 }
 
+async function test_versions() {
+  // An object that shares a lookup with one of another version does it all itself
+  const {board, values, reads} = recorded.find(r => r.reads.length > 12)
+  const {get, stats, total_used} = fake_cloudflare(recorded_read, url => url.replace('protocol=', 'protocol=x'))
+  assert.deepEqual(await (await get('/backend/' + board)).json(), values)
+  assert.equal(stats.requests, 2)
+  assert.equal(stats.reads, reads.length)
+  assert.equal(total_used(today()), reads.length)
+}
+
 async function test_corrupt() {
-  // One bad read is retried, and counted again.  Any damage to a chunk is caught.
+  // One bad read is retried along with the others its object does, and all are counted again.  Any damage to a chunk is caught.
   const {board, values, reads} = recorded.at(-1)
   await quietly(async () => {
     for (const damage of [d => { d[d.length - 1] ^= 1 }, d => { d[0] ^= 128 }, d => d.subarray(1), () => null,
                           () => { throw Error('R2 is down') }]) {
       for (const always of [false, true]) {
         let left = always ? Infinity : 1
-        const {get, stats, storage} = fake_cloudflare((...args) => {
+        const {get, stats, total_used} = fake_cloudflare((...args) => {
           const data = recorded_read(...args)
           if (!/blocks$/.test(args[0]) || left-- <= 0)
             return data
@@ -145,7 +178,12 @@ async function test_corrupt() {
         assert.equal(response.status, always ? 500 : 200)
         if (!always)
           assert.deepEqual(await response.json(), values)
-        assert.equal(storage.get('used').reads, 2 * reads.length)
+        await new Promise(resolve => setTimeout(resolve, 10))  // Let the other object finish, if one failed
+        const used = total_used(today())
+        if (always)
+          assert.equal(used, 2 * reads.length)
+        else
+          assert(reads.length < used && used < 2 * reads.length)
         assert.equal(stats.cached.size, always ? 0 : 1)
       }
     }
@@ -204,7 +242,9 @@ async function test_raw() {
       assert.equal(data.length, size)
       return data
     }
-    const values = await plan(root).run(get)
+    const {count, look_up, finish} = plan(root)
+    const middle = count >> 1
+    const values = finish([...await look_up(get, 0, middle), ...await look_up(get, middle, count)])
     for (const [b, at] of leaves) {
       assert.equal(values[b.name], [0, 1, -1][made_up(at, at.entry, at.rotations)])
       checked++
@@ -215,7 +255,7 @@ async function test_raw() {
 
 // Run all tests, or those named
 const names = process.argv.slice(3)
-for (const test of [test_backend, test_budget, test_corrupt, test_raw]) {
+for (const test of [test_backend, test_budget, test_versions, test_corrupt, test_raw]) {
   if (names.length && !names.includes(test.name.slice(5)))
     continue
   await test()
