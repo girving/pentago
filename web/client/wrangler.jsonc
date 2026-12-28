@@ -1,5 +1,5 @@
 // Cloudflare hosting for perfect-pentago.net: static files are served free and unmetered, and
-// src/edge.js forwards /backend to the lookup server.  Published by ./deploy.
+// web/worker answers /backend from block files in R2.  Published by ./deploy.
 {
   "name": "perfect-pentago",
   "compatibility_date": "2026-12-27",
@@ -16,5 +16,10 @@
     // Only these paths run the worker.  Past 100,000 a day on the free plan, they fail rather than cost
     // money, while static files keep working.
     "run_worker_first": ["/backend", "/backend/*"]
-  }
+  },
+  // Board values (pentago/blocks/format.md)
+  "r2_buckets": [{"binding": "BLOCKS", "bucket_name": "pentago"}],
+  // Counts R2 reads, to stay within the free allowance (web/worker/backend.js)
+  "durable_objects": {"bindings": [{"name": "BUDGET", "class_name": "Budget"}]},
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["Budget"]}]
 }

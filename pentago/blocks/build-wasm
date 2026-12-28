@@ -1,0 +1,39 @@
+#!/bin/bash
+# Build blocks.wasm, a freestanding WebAssembly decoder for block files.  Run by meson.build:
+#   build-wasm <blocks.wasm out> <depfile out>
+
+set -e
+out="$1"
+depfile="$2"
+root="$(dirname "$0")/../.."
+
+# Homebrew ships wasm-ld in the separate lld formula; on Linux both clang and
+# wasm-ld live in PATH (e.g., /usr/bin on Ubuntu).  Same logic as web/client/build-wasm.
+if [ -e /usr/local/opt/llvm/bin/clang ]; then
+  clang=/usr/local/opt/llvm/bin/clang
+  lld=/usr/local/opt/lld/bin
+elif [ -e /opt/homebrew/opt/llvm/bin/clang ]; then
+  clang=/opt/homebrew/opt/llvm/bin/clang
+  lld=/opt/homebrew/opt/lld/bin
+else
+  clang=clang
+  lld=$(dirname "$(command -v wasm-ld)")
+fi
+
+# -O3 rather than web/client's -O2: decoding time matters far more than size here
+flags=(
+  --target=wasm32 -B "$lld"
+  -ffreestanding -nostdlib -std=c++2c
+  -fvisibility=hidden -Wl,--no-entry
+  -O3 -Wl,--strip-all
+  -msimd128 -mno-exception-handling
+  -Wall -Werror -Wno-c23-extensions -fcolor-diagnostics
+  -Wl,--stack-first -Wl,-z,stack-size=$[1 << 20]
+  -isystem "$root/third_party/freestanding" -I"$root" --embed-dir="$root"
+)
+srcs=("$root"/pentago/blocks/decode.cc "$root"/third_party/freestanding/cstring.cc)
+$clang "${flags[@]}" -o "$out" "${srcs[@]}"
+chmod -x "$out"
+
+# List every file read, so that ninja knows when to rebuild
+$clang "${flags[@]}" -Wno-unused-command-line-argument -M -MT "$out" "${srcs[@]}" > "$depfile"

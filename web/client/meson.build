@@ -41,7 +41,7 @@ counts = custom_target('counts', output: 'counts.svg', command: [svgs, 'counts']
 favicon = custom_target('favicon', output: 'favicon.svg', command: [svgs, 'favicon'], capture: true,
                         build_by_default: true)
 
-# Everything ./stage needs built
+# Everything ./stage needs built, except the worker
 alias_target('client', [app, counts, favicon, helper, index, wasm, worker])
 
 # Midsolves are dealt round-robin to shards (see unit.js); wall time is

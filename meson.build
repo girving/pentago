@@ -253,5 +253,7 @@ if mpi_dep.found()
        depends: [check, endgame_mpi], timeout: 300, workdir: root)
 endif
 
+subdir('pentago/blocks')
 subdir('web/client')
 subdir('web/server')
+subdir('web/worker')

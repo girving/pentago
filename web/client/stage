@@ -6,11 +6,13 @@ set -e
 cd "$(dirname "$0")"
 build=../../build/release
 [ -e $build/build.ninja ] || meson setup $build ../.. >&2
-meson compile -C $build client >&2
+# Ninja rather than meson compile, which fails on targets added since the last build
+ninja -C $build client backend >&2
 stage=$(mktemp -d)
 mkdir "$stage/public"
 cp $build/web/client/{index.html,counts.svg,favicon.svg,mid.wasm,app.js,mid_worker.js,mid_helper.js} \
    "$stage/public/"
 cp public/details.html public/404.html public/_headers "$stage/public/"
-cp firebase.json .firebaserc wrangler.jsonc src/edge.js "$stage/"
+cp firebase.json .firebaserc wrangler.jsonc $build/web/worker/edge.js $build/pentago/blocks/blocks.wasm \
+   ../worker/usage.txt "$stage/"
 echo "$stage"

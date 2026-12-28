@@ -23,7 +23,8 @@ a release build (-O2, `NDEBUG`).
   them; after that builds work offline. A new worktree can copy `subprojects/packagecache` instead.
 - Meson has no globs: add new `.cc` files to `meson.build` (headers are found automatically).
 - Generated tables are in `build/release/pentago/base/gen`; the only `meson.build` files in
-  subdirectories are there (so the includes work), `web/client`, and `web/server`.
+  subdirectories are there (so the includes work), `pentago/blocks`, `web/client`, `web/server`,
+  and `web/worker`.
 
 In Claude remote containers (claude.ai/code), run `bin/sandbox-setup` once first: it installs meson, the
 libraries, clang/lld, and MPI, and clones snappy, which the container's network proxy blocks.
@@ -78,7 +79,10 @@ libraries, clang/lld, and MPI, and clones snappy, which the container's network 
 - `pentago/gcs/` — Google Cloud Storage client (libcurl, service account JWT) used by the sharder
 - `subprojects/` — pinned external dependencies: meson wraps and build files
 - `third_party/` — tinyformat, and freestanding libc++ headers for the wasm builds
-- `web/server/` — Node.js backend (Google Cloud Functions)
+- `pentago/blocks/` — recompressed values for fast single lookups: file format (`format.md`), codec, its
+  trained model, and the wasm decoder
+- `web/worker/` — Cloudflare worker that answers lookups from R2
+- `web/server/` — the older Node.js backend (Google Cloud Functions), whose board code the worker shares
 - `web/client/` — JavaScript + WebAssembly frontend
 
 ## IMPORTANT: Do not commit until the user has reviewed the code
@@ -189,13 +193,30 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
   2026-12 16 stone boards too (tiled solver), so the server reads only slices up to 16. Slice 18 is
   deleted from both buckets (pentago-us-central1 and pentago-archive).
 
+## Lookup worker (web/worker)
+
+- Answers `https://perfect-pentago.net/backend/<board>` from block files in the R2 bucket `pentago`, with the
+  same responses as `web/server`. It is part of the site's one Cloudflare worker, so `web/client/deploy`
+  publishes it (`web/client/wrangler.jsonc` has its bindings).
+- **Costs are bounded by design, so keep them so**: the free plan stops at 100,000 requests a day, and every
+  R2 read is first approved by `Budget`, a Durable Object that allows 300,000 a day to stay within R2's 10
+  million free reads a month. Past that, uncached lookups get a 503 until midnight UTC. Retries count too.
+- The free plan allows 10 ms of CPU per request (waiting is free). A lookup takes about 3 ms on the dev
+  Mac, 6 ms at worst, nearly all of it decoding chunks.
+- A lookup reads two ranges per 8^4 block, 21 on average and 44 at most in tests. A board about to rotate always
+  needs just one block, since rotating a quadrant only changes the local rotation.
+- Workers run even for cached responses, so `backend.js` uses the Cache API itself, keyed by canonical board.
+- `pentago/blocks/codec.h` and `model.bin` are part of the file format: any change to the codec's arithmetic
+  makes the files in R2 unreadable.
+- Tests: `meson test -C build/release worker_unit`. To run the real worker locally, `wrangler dev --local` in a
+  directory from `web/client/stage`, after filling its simulated bucket with
+  `wrangler r2 object put pentago/slice-N.blocks --file ... --local`.
+
 ## Web server (web/server)
 
-- **Public URL is `https://perfect-pentago.net/backend/<board>`.** `web/client/src/edge.js`, a Cloudflare
-  Worker, forwards it to the 1st gen function `pentago` in project `naml-148801`, which strips the prefix
-  (`board_name` in `index.js`); the raw `cloudfunctions.net/pentago/<board>` URL still works. Cloudflare
-  caches successful responses for their one-year `max-age`; errors send `no-store`. Test that caching on
-  the real domain: `workers.dev` addresses don't cache.
+- Replaced by `web/worker` for the site, and kept until old clients are gone: visitors with old DNS data
+  still reach it through the Firebase site. It is the 1st gen function `pentago` in project `naml-148801`, at
+  `cloudfunctions.net/pentago/<board>`; `board_name` in `index.js` strips Firebase's `/backend` prefix.
 - **Zero npm dependencies, by design.** Auth (`auth.js`), HTTP (`request.js`), logging (`log.js`), the
   LRU cache (`lru.js`), and xz decoding (`xz.js` + meson-built `xz.wasm`) are all small in-repo modules.
   Don't add packages; extend these instead. `package.json` stays because Cloud Functions requires it.
