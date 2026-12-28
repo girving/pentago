@@ -198,7 +198,7 @@ void hs_decoder_t::push_history(const bits128 inplay) {
 
 int hs_decoder_t::read_unary() {
   if (nacc < 8) refill();
-  const int ones = std::min(7, __builtin_ctzll(~acc));
+  const int ones = __builtin_ctzll(~acc | 1 << 7);
   const int consumed = ones < 7 ? ones + 1 : 7;
   acc >>= consumed;
   nacc -= consumed;

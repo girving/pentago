@@ -10,6 +10,7 @@
 #include "pentago/utility/log.h"
 #include "pentago/utility/portable_hash.h"
 #include "pentago/utility/test_assert.h"
+#include <cstring>
 namespace pentago {
 namespace {
 
@@ -164,6 +165,28 @@ TEST(matches_midsolve) {
 TEST(DISABLED_goldens) {
   const auto workspace = midsolve_workspace(18);
   check_internal([&](const high_board_t board, const tiled_options_t&) { return midsolve_internal(board, workspace); });
+}
+
+// Random small boards in every configuration, against midsolve_internal
+TEST(random_boards) {
+  Random random(17);
+  const auto workspace = midsolve_workspace(24);
+  for (const int trial : range(30)) {
+    const int stones = random.uniform<int>(24, 28);
+    const auto board = high_board_t::from_board(random_board(random, stones), trial & 1);
+    const auto correct = midsolve_internal(board, workspace);
+    tiled_options_t opts;
+    opts.prefix = random.uniform<int>(0, 9);
+    opts.threads = random.uniform<int>(1, 5);
+    opts.merged = trial % 5 == 0;
+    opts.predict = trial % 7 != 0;
+    opts.early_exit = trial % 6 != 0;
+    const auto results = midsolve_tiled_internal(board, opts);
+    for (const int i : range(mid_supers_size(board)))
+      ASSERT_TRUE(!memcmp(&results[i], &correct[i], sizeof(results[i])))
+          << "board " << board.raw() << ", child " << i << ", prefix " << opts.prefix << ", threads " << opts.threads
+          << ", merged " << opts.merged << ", predict " << opts.predict << ", early_exit " << opts.early_exit;
+  }
 }
 
 // midsolve_tiled should agree with midsolve at the values level too

@@ -286,22 +286,24 @@ static int chunk_count(const geom_t& g) {
 }
 static int chunk_lo(const geom_t& g, const int c, const int nchunks) { return g.rowbase + int(int64_t(g.nrows) * c / nchunks); }
 
-// Walk a row's columns in colex order: consecutive k-subsets of [0,n) as bitmasks (Gosper's hack)
+// Walk a row's columns in colex order: consecutive k-subsets of [0,n) as bitmasks (Gosper's hack).
+// Loops also step past the last column, where the result is unused but must still be well defined,
+// so the high bit keeps ctz and the shift in range for the empty subset.
 static inline uint32_t next_subset(const uint32_t mask) {
   const uint32_t low = mask & -mask, ripple = mask + low;
-  return ripple | ((mask ^ ripple) >> (__builtin_ctz(low) + 2));
+  return ripple | ((mask ^ ripple) >> (__builtin_ctz(low | uint32_t(1) << 29) + 2));
 }
 
 // The absolute index of the mover's set along a row, updated incrementally: a Gosper step moves the
 // top of the lowest run of elements up by one and packs the rest of the run to the bottom, so only
 // those elements' contributions change.  Used by the decoder, which needs nothing else per column.
 struct cursor_t {
-  int k;                          // Elements (k0)
+  int n, k;                       // Positions and elements (k0)
   uint8_t r[MID_MAX_SPOTS];       // Relative positions, ascending
   uint32_t mask = 0, s0 = 0;
 
-  void start(const set1_info_t& I1, const int k_, const uint32_t mask_) {
-    k = k_; mask = mask_; s0 = 0;
+  void start(const set1_info_t& I1, const sets_t sets, const int index) {
+    n = sets.n; k = sets.k; mask = subset_mask(sets, index); s0 = 0;
     for (uint32_t bits = mask, j = 0; bits; bits &= bits - 1, j++) {
       r[j] = __builtin_ctz(bits);
       s0 += fast_choose(I1.empty0[r[j]], j+1);
@@ -310,6 +312,7 @@ struct cursor_t {
   void step(const set1_info_t& I1) {
     if (!k) return;
     const int t = __builtin_ctz(~(mask >> r[0]));  // Length of the lowest run
+    if (r[t-1] == n - 1) return;  // Already at the last subset
     for (int j = 0; j < t; j++) s0 -= fast_choose(I1.empty0[r[j]], j+1);
     for (int j = 0; j < t - 1; j++) r[j] = j;
     r[t-1]++;
@@ -848,7 +851,7 @@ struct engine_t {
         // An ALL entry here is us = inplay | wins0, which still varies with the mover's fives per
         // column, so a run saves the codec call but not the per-column rmax
         cursor_t cur;
-        cur.start(I1, J.sets0p.k, subset_mask(J.sets0p, g.colbase));
+        cur.start(I1, J.sets0p, g.colbase);
         for (int col = 0; col < g.ncols;) {
           if (const int run = dec.take_run(g.ncols - col)) {
             halfsuper_t inplay = {0};
@@ -891,7 +894,7 @@ struct engine_t {
       } else {
         const set1_info_t& I1 = J.R->infos[s1 - g.rowbase];
         cursor_t cur;
-        cur.start(I1, J.sets0p.k, subset_mask(J.sets0p, g.colbase));
+        cur.start(I1, J.sets0p, g.colbase);
         for (int col = 0; col < g.ncols; col++, cur.step(I1))
           out[col] = rmax(~(halfsuper_t(*x++) | J.S0->wins0[cur.s0])) | w1.before;
       }
@@ -916,7 +919,7 @@ struct engine_t {
       halfsupers_t* out = pairs + int64_t(s1 - g.rowbase) * g.ncols;
       const set1_info_t& I1 = J.R->infos[s1 - g.rowbase];
       cursor_t cur;
-      cur.start(I1, J.sets0p.k, subset_mask(J.sets0p, g.colbase));
+      cur.start(I1, J.sets0p, g.colbase);
       for (int col = 0; col < g.ncols;) {
         if (const int run = dec.take_run(g.ncols - col)) {
           // Win everywhere in play, so not-lose is forced: inplay | wins0
