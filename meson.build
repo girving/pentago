@@ -225,7 +225,7 @@ test('sharder', executable('sharder_test', ['pentago/shard/sharder_test.cc'],
 # Slow binaries, with their tests dealt out to shards that run in parallel
 foreach t : [
     ['cascade', 'cascade', cascade, 2],
-    ['tiled', 'mid', [high_check, tiled], 3],
+    ['tiled', 'mid', [high_check, tiled], 4],
   ]
   sharded = executable(t[0] + '_test', ['pentago' / t[1] / t[0] + '_test.cc'], dependencies: [t[2], tests])
   foreach i : range(t[3])

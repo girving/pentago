@@ -113,13 +113,14 @@ export function count_stones(raw) {
 // computes win and not-lose in one pass, about 25% faster for 1.5x the compressed memory, so we use
 // it only when the platform grants a 2 GB memory ceiling (merged = null); pass true or false to force.
 // 16 stone boards never use it by default: without it the predictive codec (predict.h) keeps them
-// under 512 MB, for phones, and merged mode would need up to twice that.
-export async function midsolve_tiled(board, threads = 1, merged = null) {
+// under 512 MB, for phones, and merged mode would need up to twice that.  If the board is known to be
+// a tie, pass tie = true for a single pass, which halves the time and ignores merged.
+export async function midsolve_tiled(board, threads = 1, merged = null, tie = false) {
   const memory = shared_memory()
   const M = await instantiate(mid_module, memory)
   if (threads <= 1 || typeof SharedArrayBuffer == 'undefined') {
     const results_p = M.malloc(8 + 16 * limit)
-    M.midsolve_tiled(BigInt(board), 1, merged === true ? 1 : 0, results_p)
+    M.midsolve_tiled(BigInt(board), 1, merged === true ? 1 : 0, tie ? 1 : 0, results_p)
     return read_results(M, results_p)
   }
   if (merged === null)
@@ -133,7 +134,7 @@ export async function midsolve_tiled(board, threads = 1, merged = null) {
   try {
     await Promise.all(started.map(h => h.ready))
     const results_p = M.malloc(8 + 16 * limit)
-    M.midsolve_tiled(BigInt(board), threads, merged ? 1 : 0, results_p)
+    M.midsolve_tiled(BigInt(board), threads, merged ? 1 : 0, tie ? 1 : 0, results_p)
     return read_results(M, results_p)
   } finally {
     for (const h of started)

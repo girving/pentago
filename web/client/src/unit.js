@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Unit tests
 
-import { parse_board } from './board.js'
+import { lost_values, parse_board, unrotated } from './board.js'
 import { strict as assert } from 'assert'
 import { readFileSync } from 'fs'
 import { cascade, count_stones, midsolve, midsolve_tiled, instantiate } from './mid_sync.js'
@@ -44,6 +44,21 @@ async function test_done() {
       assert(s[0] && s[0] == s[1] && s[0] == s[2] && s[0] == s[3] && s[0] == s[4])
     }
   }
+}
+
+// The client fills in lost boards without solving, and finds the value of a 16 stone board through a
+// board about to rotate into it
+async function test_known_values() {
+  assert.deepEqual(lost_values(parse_board(easy17)), easy17_correct)
+  for (const {path} of all_games())
+    for (const b of path.map(parse_board).filter(b => b.count && !b.done)) {
+      assert.deepEqual(new Set(Object.keys(lost_values(b))), produced(b))
+      if (!b.middle)
+        for (const m of unrotated(b)) {
+          assert(m.middle && m.count == b.count && !m.done)
+          assert(list_moves(m).some(c => c.name == b.name))
+        }
+    }
 }
 
 async function test_rotator_paths() {
@@ -220,10 +235,10 @@ async function test_tiled() {
   for (const {path} of all_games())
     for (const b of path.map(parse_board))
       assert.equal(count_stones(b.raw), b.count)
-  const solve = async (board, correct, spots, threads, merged) => {
+  const solve = async (board, correct, spots, threads, merged, tie = false) => {
     const start = Date.now()
-    check_results(await midsolve_tiled(BigInt(board), threads, merged), correct, spots)
-    console.log('    tiled time (' + (36 - spots) + ' stones, ' + threads + ' threads' + (merged ? ', merged' : '') + ') = '
+    check_results(await midsolve_tiled(BigInt(board), threads, merged, tie), correct, spots)
+    console.log('    tiled time (' + (36 - spots) + ' stones, ' + threads + ' threads' + (merged ? ', merged' : '') + (tie ? ', tie' : '') + ') = '
                 + (Date.now()-start) / 1000 + ' s')
   }
   // One thread is slow, so use a 20 stone board
@@ -239,6 +254,18 @@ async function test_tiled() {
       await solve(mid_board, mid_correct, 18, 4, merged)
   if (mine())
     await solve(easy17, easy17_correct, 19, 4, null)
+  // A tie needs one pass, and gives the same values
+  if (mine()) {
+    const tie = parse_board(Object.keys(mid_correct).find(k => {
+      const b = parse_board(k)
+      return !b.middle && !b.done && !mid_correct[k]
+    }))
+    const correct = {}
+    for (const [k, v] of Object.entries(await midsolve(tie.raw)))
+      correct[parse_board(k).name] = v
+    assert.equal(correct[tie.name], 0)
+    await solve(tie.raw, correct, 36 - tie.count, 4, null, true)
+  }
 }
 
 // The prover cascade either matches the exact solvers or gives up (null)
@@ -307,7 +334,7 @@ const clear = '\x1b[00m'
 
 // Run all tests in series
 async function toplevel() {
-  let tests = [test_moves, test_done, test_rotator_paths, test_site, test_wasm, test_mid, test_tiled, test_cascade,
+  let tests = [test_moves, test_done, test_known_values, test_rotator_paths, test_site, test_wasm, test_mid, test_tiled, test_cascade,
                test_path]
 
   // Restrict to specific tests if desired

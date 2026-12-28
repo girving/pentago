@@ -233,6 +233,9 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
 - `app.js` runs one solve at a time, in workers it terminates afterwards: a 16 stone solve takes
   30 s on the dev Mac, 79 s on an iPhone 18 Pro, and up to 420 MB, so moving on to another board must
   stop it. Keep 16 stone solves under 512 MB, for phones.
+- The value of the board to solve is usually known, from the page before or, for a 16 stone board, a
+  slice 16 lookup (`value_hint` in `app.js`). A loss then needs no solve, and a tie one pass instead of
+  two (`tie` in `tiled.h`), about 55% of the time; the times above are for both passes.
 - Caching: `index.html` loads `app.js?v=<hash>`, and the hash covers `app.js`, `mid_worker.js`,
   `mid_helper.js`, and `mid.wasm`, which all get the same `?v=`. Those are cached for a year; pages
   keep Firebase's one hour default, and a reload picks up a deploy. Firebase ignores the query, so a

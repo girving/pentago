@@ -69,3 +69,28 @@ export function parse_board(name) {
   let grid = grid_map((x,y,q,p) => +('' + stones / q % 32768n / p % 3n))  // Convert to Number using few characters
   return new board_t(grid, !!m[2] || stones >> 63n != 0)  // middle if we have an 'm', or the raw_t middle bit is set
 }
+
+// All values a solve of b would give, if b is known to be a loss: every move loses too, and the
+// opponent wins whatever follows.  Like a solve, stop at the first boards not about to rotate.
+export function lost_values(b) {
+  const values = {[b.name]: -1}
+  const rotations = m => {
+    for (let i = 0; i < 8; i++)
+      values[m.rotate(i >> 2, i >> 1 & 1, i & 1 ? 1 : -1).name] = 1
+  }
+  if (b.middle)
+    rotations(b)
+  else
+    for (let s = 0; s < 36; s++)
+      if (!b.grid[s]) {
+        const m = b.place(s / 6 | 0, s % 6)
+        values[m.name] = -1
+        if (!m.done)
+          rotations(m)
+      }
+  return values
+}
+
+// The boards about to rotate that one rotation turns into b, leaving out finished ones
+export const unrotated = b =>
+  [...Array(8).keys()].map(i => parse_board(b.rotate(i >> 2, i >> 1 & 1, i & 1 ? 1 : -1).name + 'm')).filter(m => !m.done)

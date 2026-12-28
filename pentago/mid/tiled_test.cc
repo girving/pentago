@@ -189,6 +189,37 @@ TEST(random_boards) {
   }
 }
 
+// Boards known to be ties need only one pass
+TEST(ties) {
+  Random random(23);
+  const auto workspace = midsolve_workspace(23);
+  int ties[2] = {0, 0}, losses = 0;
+  for (int trial = 0; min(ties[0], ties[1]) < 12 || !losses; trial++) {
+    const bool middle = trial & 1;
+    const auto board = high_board_t::from_board(random_board(random, random.uniform<int>(23, 28)), middle);
+    if (board.done()) continue;
+    const auto correct = midsolve(board, workspace);
+    const int value = get<1>(correct[correct.size() - 1]);  // The board itself comes last
+    if (value > 0) continue;
+    tiled_options_t opts;
+    opts.tie = true;
+    opts.prefix = random.uniform<int>(0, 7);
+    opts.threads = random.uniform<int>(1, 5);
+    opts.merged = trial % 5 == 0;  // Ignored
+    opts.predict = trial % 7 != 0;
+    const auto values = midsolve_tiled(board, opts);
+    ASSERT_EQ(values.size(), correct.size());
+    if (value < 0) {  // A loss passed off as a tie is noticed
+      ASSERT_EQ(get<1>(values[values.size() - 1]), -1) << "board " << board.raw();
+      losses++;
+      continue;
+    }
+    for (const int i : range(values.size()))
+      ASSERT_TRUE(values[i] == correct[i]) << "board " << board.raw() << ", middle " << middle << ", entry " << i;
+    ties[middle]++;
+  }
+}
+
 // midsolve_tiled should agree with midsolve at the values level too
 TEST(values) {
   Random random(99);

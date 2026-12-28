@@ -1384,8 +1384,10 @@ struct native_workers_t {
 }  // namespace
 
 WASM_SMALL Vector<halfsupers_t,1+MID_MAX_SPOTS> midsolve_tiled_internal(const high_board_t board,
-                                                                       const tiled_options_t& options,
+                                                                       const tiled_options_t& options_,
                                                                        tiled_stats_t* stats) {
+  auto options = options_;
+  if (options.tie) options.merged = false;
 #ifndef __wasm__
   const auto t0 = std::chrono::steady_clock::now();
   native_workers_t workers(max(1, options.threads));
@@ -1399,8 +1401,16 @@ WASM_SMALL Vector<halfsupers_t,1+MID_MAX_SPOTS> midsolve_tiled_internal(const hi
     E.pass(true, nullptr, results.data());
   else {
     Vector<halfsuper_s,1+MID_MAX_SPOTS> raw[2];
-    for (const int aggressive : range(2))
-      E.pass(aggressive, raw[aggressive].data());
+    // For a tie, one pass finds which boards after a move the opponent wins.  The other would find that they
+    // lose none of them, and that root itself (first unless it is a middle board) is not a win.
+    const int skip = options.tie ? !board.middle() : -1;
+    for (const int aggressive : range(2)) {
+      if (aggressive != skip)
+        E.pass(aggressive, raw[aggressive].data());
+      else
+        for (const int i : range(results.size()))
+          raw[aggressive][i] = i || board.middle() ? ~halfsuper_t(0) : halfsuper_t(0);
+    }
     // Interleave results.  We need to swap win and notlose for 0 < i.
     for (const int i : range(results.size()))
       for (const int j : range(2))
@@ -1422,17 +1432,19 @@ mid_values_t midsolve_tiled(const high_board_t board, const tiled_options_t& opt
 }
 #else
 // Entry points for JavaScript.  Workers call midsolve_tiled_worker once and never return; the main
-// call passes the total number of participants including itself, and whether to use the faster but
-// larger merged mode (about 1.5x the compressed memory).
+// call passes the total number of participants including itself, whether to use the faster but
+// larger merged mode (about 1.5x the compressed memory), and whether the board is known to be a tie.
 WASM_EXPORT void midsolve_tiled_worker() {
   pool.worker();
 }
-WASM_EXPORT WASM_SMALL void midsolve_tiled(const raw_t raw, const int threads, const int merged, mid_values_t* results) {
+WASM_EXPORT WASM_SMALL void midsolve_tiled(const raw_t raw, const int threads, const int merged, const int tie,
+                                           mid_values_t* results) {
   results->clear();
   const auto board = high_board_t::from_raw(raw);
   tiled_options_t options;
   options.threads = threads;
   options.merged = merged;
+  options.tie = tie;
   const auto supers = midsolve_tiled_internal(board, options);
   midsolve_traverse(board, supers.data(), *results);
 }

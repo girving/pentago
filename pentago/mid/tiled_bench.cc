@@ -1,10 +1,11 @@
 // Time the tiled midsolver on real boards, one raw board per line
 //
-// Usage: tiled_bench <boards.txt> [count] [threads] [merged] [check]
+// Usage: tiled_bench <boards.txt> [count] [threads] [merged] [check] [tie]
 //   count:   number of boards to solve (default all)
 //   threads: participants in the worker pool (default 1)
 //   merged:  1 for one pass computing win and not-lose together (default 0)
 //   check:   1 to compare every value against a dense midsolve (default 0)
+//   tie:     1 if every board is known to be a tie, so that one pass is enough (default 0)
 
 #include "pentago/mid/tiled.h"
 #include "pentago/mid/codec.h"
@@ -21,7 +22,8 @@ namespace {
 using std::sort;
 using std::unordered_map;
 
-void bench(const char* path, const int count, const int threads, const bool merged, const bool check) {
+void bench(const char* path, const int count, const int threads, const bool merged, const bool check,
+           const bool tie) {
   vector<raw_t> raws;
   std::ifstream file(path);
   for (raw_t raw; file >> raw && int(raws.size()) < count;)
@@ -30,6 +32,7 @@ void bench(const char* path, const int count, const int threads, const bool merg
   tiled_options_t opts;
   opts.threads = threads;
   opts.merged = merged;
+  opts.tie = tie;
   vector<double> times;
   int64_t peak = 0;
   for (const raw_t raw : raws) {
@@ -71,8 +74,8 @@ void bench(const char* path, const int count, const int threads, const bool merg
 
 int main(int argc, char** argv) {
   using namespace pentago;
-  GEODE_ASSERT(2 <= argc && argc <= 6);
+  GEODE_ASSERT(2 <= argc && argc <= 7);
   bench(argv[1], argc > 2 ? atoi(argv[2]) : 1 << 30, argc > 3 ? atoi(argv[3]) : 1,
-        argc > 4 && atoi(argv[4]), argc > 5 && atoi(argv[5]));
+        argc > 4 && atoi(argv[4]), argc > 5 && atoi(argv[5]), argc > 6 && atoi(argv[6]));
   return 0;
 }

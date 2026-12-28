@@ -153,7 +153,8 @@
         This site demonstrates the strong solution.  For boards with 15 or fewer stones, the result is read out
         of a 2.35 terabyte database.  Since the number of positions increases exponentially with the number of
         stones, larger boards are computed from scratch in your browser (using WebAssembly) instead.  A 16 stone board
-        takes about 30 seconds on a fast laptop, and up to 80 seconds on a recent phone.  Most 17 stone
+        takes about 30 seconds on a fast laptop, and up to 80 seconds on a recent phone, less if it is a
+        tie, and no time if it is a loss, since we usually know its value beforehand.  Most 17 stone
         boards take well under a second, and the hardest about 10 to 20 seconds; an 18 stone board takes a few
         seconds, and boards with 19 or more stones much less.
         </p>

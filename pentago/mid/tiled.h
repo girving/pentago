@@ -28,6 +28,7 @@ struct tiled_options_t {
   bool early_exit = true;  // Stop reading children once the mover's set covers every in-play rotation
   bool merged = false;     // One pass computing win and not-lose together: about 30% faster, 1.4-1.6x the memory
   bool predict = true;     // Unless merged, code the largest slices with predict.h: up to 40% less memory, 10-15% slower
+  bool tie = false;        // The root is known to be a tie, so one pass settles all values (see midsolve_tiled_internal)
   bool verbose = false;  // Print per slice memory and timing (native only)
 };
 
@@ -41,7 +42,12 @@ struct tiled_stats_t {
   double compute_seconds = 0;     // Wall time computing and encoding output tiles
 };
 
-// Same results as midsolve_internal, using far less memory
+// Same results as midsolve_internal, using far less memory.
+//
+// If options.tie is set, the caller promises that root is a tie.  Then no move wins, so each board after a
+// move is a win or a tie for the opponent, and one pass finds which in half the time (merged is ignored).
+// Only entries reached from root by actual moves are right, which are all that midsolve_traverse reads.  If
+// root is really a loss, its value comes out as a loss, but a root that is really a win goes undetected.
 Vector<halfsupers_t,1+MID_MAX_SPOTS> midsolve_tiled_internal(const high_board_t root, const tiled_options_t& options,
                                                             tiled_stats_t* stats = nullptr);
 

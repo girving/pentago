@@ -11,7 +11,7 @@
 // the .q group, while an inner group counter-rotates instantly so the
 // already-updated board starts visually at the old orientation.
 
-import { parse_board } from './board.js'
+import { lost_values, parse_board, unrotated } from './board.js'
 
 const backend_url = 'https://perfect-pentago.net/backend/'
 const colors = ['red', 'blue', 'lime']  // value + 1; blue and lime are exactly #0000ff and #00ff00
@@ -35,6 +35,9 @@ const cache_set = (key, value) => {
 // A 16 stone solve can take over a minute and over 400 MB, so there is only ever one
 // solve: a new one stops the last, and its workers are terminated when it ends
 // rather than waiting for the garbage collector to free their memory.
+//
+// We usually know the board's value before solving, from the page before, and it saves work: a loss
+// needs no solving at all, and a tie half as much.
 let solving = null  // {name, promise, stop}
 const local_threads = () =>
   typeof SharedArrayBuffer == 'undefined' ? 1 : Math.max(1, Math.min(8, navigator.hardwareConcurrency || 2))
@@ -49,26 +52,54 @@ function start_helper(data, port) {
   h.postMessage(data)
   return h
 }
+// The value of a board we are about to solve, or null.  If a 16 stone board isn't cached (say, from a
+// link), the server knows its value from slice 16, as a rotation of a board that is about to rotate.
+async function value_hint(b) {
+  const v = known(b)
+  const m = v === null && b.count == 16 && unrotated(b)[0]
+  if (!m)
+    return v
+  try {
+    const res = await fetch(backend_url + m.name, {signal: AbortSignal.timeout(10000)})
+    return res.ok ? (await res.json())[b.name] ?? null : null
+  } catch (e) {
+    return null  // Solve without it
+  }
+}
 function midsolve(board) {
   if (solving?.name == board.name)
     return solving.promise
   solving?.stop()
-  const workers = [start_worker('mid_worker.js')]
+  const workers = []
+  let stopped = false
   const stop = () => {
+    stopped = true
     for (const w of workers)
       w.terminate()
     if (solving?.stop == stop)
       solving = null
   }
-  // If we are stopped early, the promise never settles
-  const promise = new Promise((resolve, reject) => {
-    const finish = (f, x) => { stop(); f(x) }
-    workers[0].onmessage = e => e.data?.helper ? workers.push(start_helper(e.data.helper, e.data.port))
-      : finish(e.data instanceof Error ? reject : resolve, e.data)
-    workers[0].onerror = e => finish(reject, Error(e.message || 'could not start the solver'))
+  const solve = value => new Promise((resolve, reject) => {
+    const w = start_worker('mid_worker.js')
+    workers.push(w)
+    w.onmessage = e => e.data?.helper ? workers.push(start_helper(e.data.helper, e.data.port))
+      : e.data instanceof Error ? reject(e.data) : resolve(e.data)
+    w.onerror = e => reject(Error(e.message || 'could not start the solver'))
+    w.postMessage({board: board.raw + '', threads: board.count < 18 ? local_threads() : 0,
+                   cascade: board.count == 17, tie: value === 0})
   })
-  workers[0].postMessage({board: board.raw + '', threads: board.count < 18 ? local_threads() : 0,
-                          cascade: board.count == 17})
+  const run = async () => {
+    const value = await value_hint(board)
+    if (stopped)
+      return new Promise(() => {})  // If we are stopped early, the promise never settles
+    if (value === -1)
+      return lost_values(board)
+    const values = await solve(value)
+    if (value !== null && values[board.raw] !== value)
+      throw Error('Computed value ' + values[board.raw] + ' for board ' + board.name + ', expected ' + value)
+    return values
+  }
+  const promise = run().finally(stop)
   solving = {name: board.name, promise, stop}
   return promise
 }
