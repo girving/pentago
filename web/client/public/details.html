@@ -258,7 +258,7 @@
         specialized solvers compute the value from scratch; they have been ported to WebAssembly and run in the client.
         </p><p>
         The backend server is
-        <a href="https://perfect-pentago.net/backend/">perfect-pentago.net/backend</a>.  The API is fairly simple: give it the code for a pentago board with 16 or fewer stones and it replies with json containing the values of all child positions.  For example,
+        <a href="https://perfect-pentago.net/backend/">perfect-pentago.net/backend</a>.  The API is fairly simple: give it the code for a pentago board with 15 or fewer stones (or 16, if a quadrant is about to be rotated) and it replies with json containing the values of all child positions.  For example,
         <a href="https://perfect-pentago.net/backend/0">here is the start position</a>.  You are welcome to use the server directly for small numbers of queries, but please email me if you want to use it
         more intensively.
         </p>

@@ -17,9 +17,9 @@ exports.defaults = {
   // Keep well below the function's memory limit (256M): the Node runtime, lzma buffers,
   // and transient request state need the rest, and lru eviction only sees cache entries.
   cache: '128M',
-  // Boards with fewer stones are served, reading slices up to this one.  17 stone boards are solved
-  // on the client (web/client/src/app.js), so slice 18 is not needed.
-  maxSlice: 17,
+  // Boards whose lookup reads slices up to this one are served (see slice_needed).  Deeper boards are
+  // solved on the client (web/client/src/app.js), so slices 17 and 18 are not needed.
+  maxSlice: 16,
   maxSockets: 64,
 }
 
@@ -28,6 +28,11 @@ const stats = {
   active_gets: 0
 }
 exports.stats = stats
+
+// The slice a board's lookup reads: values are stored for boards about to place a stone, so a board
+// about to rotate reads its own slice, and one about to place a stone reads the next.
+const slice_needed = board => board.count + 1 - board.middle
+exports.slice_needed = slice_needed
 
 function parseSize (s,name) {
   const m = s.match(/^(\d+)(K|KB|M|MB|G|GB)$/)
@@ -130,10 +135,10 @@ exports.values = (options, log) => {
 
   // Lookup the value or board and its children, returning a promise of a board -> value map.
   async function values(board) {
-    // Boards with more stones should be handled on the client
-    if (board.count >= opts.maxSlice) {
-      const e = Error('board ' + board.name + ' has ' + board.count +
-                      ' >= ' + opts.maxSlice + ' stones, and should be computed locally')
+    // Deeper boards should be handled on the client
+    if (slice_needed(board) > opts.maxSlice) {
+      const e = Error('board ' + board.name + ' has ' + board.count + ' stones and needs slice ' +
+                      slice_needed(board) + ' > ' + opts.maxSlice + ', and should be computed locally')
       e.status = 400  // Client error, not server error
       throw e
     }

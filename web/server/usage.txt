@@ -27,10 +27,9 @@ Representing black as 1 and white as 2 as in the ternary, this board looks like
   _ _ 2 1 _ _
   _ _ 2 2 _ 1
 
-The server accepts only positions with 17 stones or fewer; these are looked up
-in a 4 TB database.  Previously, positions with 18 or more stones were solved
-using on-the-fly retrograde analysis, but this functionality has been ported to
-WebAssembly and moved into the client.
+The server accepts only positions with 15 stones or fewer, or 16 if a quadrant is
+about to be rotated; these are looked up in a database.  Positions with more
+stones are solved by the website itself, using WebAssembly in the browser.
 
 All code and data for this website is BSD-licensed open source.  For details see
 

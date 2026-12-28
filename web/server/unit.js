@@ -387,13 +387,19 @@ async function test_auth() {
   }
 }
 
-// Boards with maxSlice or more stones are refused as client errors, before any lookup
+// Boards that need slices past maxSlice are refused as client errors, before any lookup
 async function test_max_slice() {
   const compute = Values.values({}, Log('error'))
-  const board = new board_t('5061495148003858120')
-  assert.equal(board.count, 17)
-  assert.equal(Values.defaults.maxSlice, 17)
-  await assert.rejects(compute(board), e => e.status == 400 && /computed locally/.test(e.message))
+  assert.equal(Values.defaults.maxSlice, 16)
+  const root = new board_t('4532595390009180649')  // 16 stones, about to place
+  const placed = root.moves()[0]
+  const rotating = new board_t(root.name + 'm')  // 16 stones, about to rotate
+  for (const [board, count, middle, slice] of [[root, 16, 0, 17], [placed, 17, 1, 17], [rotating, 16, 1, 16],
+                                               [new board_t('5061495148003858120'), 17, 0, 18]]) {
+    assert.deepEqual([board.count, +board.middle, Values.slice_needed(board)], [count, middle, slice])
+    if (slice > 16)
+      await assert.rejects(compute(board), e => e.status == 400 && /computed locally/.test(e.message))
+  }
 }
 
 async function test_values() {
@@ -414,7 +420,7 @@ async function test_values() {
       const seen = {}
       async function step(name) {
         const board = new board_t(name)
-        if (board.count >= max_slice)
+        if (Values.slice_needed(board) > max_slice)
           return
         log.info('board %s launched', name)
         const results = await compute(board)

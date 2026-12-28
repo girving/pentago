@@ -185,8 +185,9 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
   sweep), and threat-space search all fail on the same tail. Real speedups are parallelizing the
   backward sweep (outer `s0` loop in `midsolve_loop` is embarrassingly parallel per slice; Web
   Workers or a WebGPU port of the existing Metal kernel). Since 2026-11 the client solves 17 stone
-  boards itself (cascade first, then the threaded tiled solver), the server only answers 16 or fewer,
-  and slice 18 is deleted from both buckets (pentago-us-central1 and pentago-archive).
+  boards itself (cascade first, then the threaded tiled solver), and since
+  2026-12 16 stone boards too (tiled solver), so the server reads only slices up to 16. Slice 18 is
+  deleted from both buckets (pentago-us-central1 and pentago-archive).
 
 ## Web server (web/server)
 
@@ -209,11 +210,11 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
   run, and read `gcloud functions logs read pentago --region us-central1`.
 - Add ad hoc checks to `unit.js` as permanent tests when generally useful; `token_source` takes
   `{adc, metadata_host}` options so tests never touch global environment.
-- `maxSlice` in `values.js` is 17: boards with 17+ stones get a 400 ("computed locally"), and a 16
-  stone lookup reads slice 17. The client looks up only 15 or fewer, plus 16 about to rotate, which
-  read slices up to 16 (`remote` in `app.js`).
+- `maxSlice` in `values.js` is 16, and boards that need a deeper slice (`slice_needed`) get a 400
+  ("computed locally"). That leaves 15 or fewer stones, plus 16 about to rotate, exactly what the client
+  looks up (`remote` in `app.js`). The site no longer reads slice 17.
 - Cost exposure: the function is public; `--max-instances` in `deploy` is the spend bound (gen1
-  serves one request per instance). Slices 15-17 are Coldline, so cache-miss floods cost retrieval
+  serves one request per instance). Slices 15-16 are Coldline, so cache-miss floods cost retrieval
   plus 2.5x per-op fees. A kill switch that only revokes `allUsers` invoker on the function (not
   billing) was discussed but not built.
 
