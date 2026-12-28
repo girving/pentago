@@ -331,6 +331,44 @@ static inline int simd_check(void (*fail)(const char* what)) {
     check(ok, "narrow8");
   }
 
+  // swizzle: every index in every lane
+  {
+    bool ok = true;
+    u8x16 table;
+    fill(table);
+    for (int rot = 0; rot < 16; rot++) {
+      u8x16 index;
+      for (int i = 0; i < 16; i++) index[i] = uint8_t((i * 7 + rot) & 15);
+      const u8x16 r = swizzle(table, index);
+      for (int i = 0; i < 16; i++) ok &= r[i] == table[index[i]];
+    }
+    check(ok, "swizzle");
+  }
+
+  // deposit: masks from empty to full, at every bit offset
+  {
+    bool ok = true;
+    uint8_t bytes[64];
+    fill_bytes(bytes, 64);
+    for (int trial = 0; trial < 2048; trial++) {
+      u64x2 mask = {}, extra = {};
+      fill(mask);
+      for (int i = 0; i < (trial >> 4 & 3); i++) { fill(extra); mask &= extra; }
+      for (int i = 0; i < (trial >> 6 & 3); i++) { fill(extra); mask |= extra; }
+      if (trial >> 8 == 0) mask = u64x2{};
+      if (trial >> 8 == 1) mask = ~u64x2{};
+      int pos = trial % 200;
+      const u64x2 r = deposit(bytes, pos, mask);
+      for (int i = 0; i < 128; i++) {
+        const bool set = mask[i >> 6] >> (i & 63) & 1;
+        const bool expected = set && (bytes[pos >> 3] >> (pos & 7) & 1);
+        pos += set;
+        ok &= (r[i >> 6] >> (i & 63) & 1) == expected;
+      }
+    }
+    check(ok, "deposit");
+  }
+
   #undef fill
   #undef same
   return failures;

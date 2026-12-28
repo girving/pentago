@@ -3,6 +3,7 @@
 #include "pentago/mid/tiled.h"
 #include "pentago/mid/codec.h"
 #include "pentago/mid/internal.h"
+#include "pentago/mid/predict.h"
 #include "pentago/utility/debug.h"
 #include <algorithm>
 #include <cstring>
@@ -335,6 +336,24 @@ struct s0_tables_t {
   uint32_t* child = nullptr;           // [count][nchild]: row of the child after placing at relative empty i
   uint8_t* rel = nullptr;              // [count][spots]: relative index of an absolute spot among non-set0 spots
 };
+// Fives of slice n's mover with one more stone, by the row of the larger set.  Slice n+1's table is
+// also slice n's table for the opponent.
+struct fives_t {
+  int n = -1, count = 0;
+  struct pair_t { halfsuper_s same, flip; };  // At slice n's parity, and after a rotation
+  pair_t* pairs = nullptr;
+  halfsuper_s* wins = nullptr;                // Five at once or by some rotation, starting from slice n's parity
+};
+// What both encoder and decoder can work out about a chunk's entries, see facts()
+struct facts_t {
+  u64x2* open;    // Rotations left to code
+  u64x2* known;   // Rotations sure to be set; the rest are sure not to be
+  u64x2* threat;  // Rotations where the opponent would have five with one more stone
+  u64x2* x;       // Values
+  uint32_t* words;
+  struct column_t { uint8_t stones[MID_MAX_SPOTS/2], empties[MID_MAX_SPOTS], below[MID_MAX_SPOTS]; };
+  column_t* columns;
+};
 // set1_info_t for all rows with a given row pattern
 struct row_block_t {
   int n = -1, pattern = -1, rowbase = 0;
@@ -396,7 +415,7 @@ struct engine_t {
   }
 
   // Caches of derived tables.  s0_tables[0] is the full table of the output slice; s0_tables[1] holds
-  // only the win masks of the input slice, copied out when that slice stopped being the output.
+  // only the win masks and child rows of the input slice, copied out when that slice stopped being the output.
   s0_tables_t s0_tables[2];
   uint8_t* s0_memory[2];
   row_block_t row_blocks[row_slots];
@@ -415,7 +434,14 @@ struct engine_t {
   uint8_t* staging;
   slot_t* slots;
 
+  // The largest slices use the slower but much smaller predictive codec (predict.h), which needs fives
+  // for the slice and the next one.  Three slices of them are live, by slice mod 3.
+  uint32_t predicted = 0;  // Bitmask of slices
+  bool predicts(const int n) const { return predicted >> n & 1; }
+  fives_t fives[3];
+
   // Per work item scratch
+  facts_t* scratch;  // One per pool participant, if any slice is predicted
   uint8_t* caches;  // One hs_caches_t per pool participant
   int* order;
   hs_caches_t* cache(const int c) const { return reinterpret_cast<hs_caches_t*>(caches + size_t(c) * hs_caches_bytes()); }
@@ -434,6 +460,20 @@ struct engine_t {
   WASM_SMALL engine_t(const high_board_t board, const tiled_options_t& opts)
     : opts(opts), board(board), S(36 - board.count()), k(pick_prefix(opts, S)), ntiles(1 << 2*k), low(S - k), I(make_info(board)),
       merged(opts.merged), esize(opts.merged ? 32 : 16) {
+    // Predict slices with at least half the entries of the largest.  Merged mode codes different sets.
+    int64_t slice_entries[MID_MAX_SPOTS+1], max_slice_entries = 0;
+    for (int n = 0; n <= S; n++) {
+      const helper_t<> H{I, n};
+      slice_entries[n] = int64_t(H.sets1().size) * H.sets0p().size;
+      max_slice_entries = max(max_slice_entries, slice_entries[n]);
+    }
+    int max_fives = 0, max_chunk_entries = 0, max_columns = 0;
+    if (!merged && opts.predict)
+      for (int n = 2; n <= S - 2; n++)
+        if (2 * slice_entries[n] >= max_slice_entries) {
+          predicted |= 1u << n;
+          for (int i = n; i <= n + 2; i++) max_fives = max(max_fives, choose(S, (i >> 1) + 1));
+        }
     // Sizes of everything
     for (int n = 0; n <= S; n++) {
       const helper_t<> H{I, n};
@@ -447,10 +487,14 @@ struct engine_t {
           const int c = chunk_count(g);
           nchunks += c;
           max_tile_chunks = max(max_tile_chunks, c);
+          if (predicts(n)) {
+            max_chunk_entries = max(max_chunk_entries, (g.nrows + c - 1) / c * g.ncols);
+            max_columns = max(max_columns, g.ncols);
+          }
         }
       max_chunks = max(max_chunks, nchunks);
       max_s0_bytes = max(max_s0_bytes, int64_t(H.sets0().size) * (16 + 4 * (S - H.k0()) + S) + 3 * 64);
-      max_wins0_bytes = max(max_wins0_bytes, int64_t(H.sets0().size) * 16 + 64);
+      max_wins0_bytes = max(max_wins0_bytes, int64_t(H.sets0().size) * (16 + (predicts(n) ? 4 * (S - H.k0()) : 0)) + 2 * 64);
     }
     nslots = k + 1 + 4;
     for (int n = 0; n <= S; n++) {
@@ -461,7 +505,12 @@ struct engine_t {
     // Reserve the arena
     const int ncaches = (merged ? 2 : 1) * max(1, opts.threads);  // Merged mode codes two streams at once
     const size_t table_bytes = 2 * max_slice_table_bytes;
-    size_t bytes = table_bytes + max_s0_bytes + max_wins0_bytes + size_t(row_slots) * max_rows * sizeof(set1_info_t)
+    const int nscratch = predicted ? max(1, opts.threads) : 0;
+    const size_t scratch_bytes = size_t(max_chunk_entries) * 4 * sizeof(u64x2) + size_t(predict_words(max_chunk_entries)) * 4
+                               + size_t(max_columns) * sizeof(facts_t::column_t) + 6 * 64;
+    const size_t predict_bytes = nscratch * (sizeof(facts_t) + scratch_bytes)
+                               + 3 * (size_t(max_fives) * (sizeof(fives_t::pair_t) + sizeof(halfsuper_s)) + 2 * 64) + 64;
+    size_t bytes = predict_bytes + table_bytes + max_s0_bytes + max_wins0_bytes + size_t(row_slots) * max_rows * sizeof(set1_info_t)
                  + size_t(nslots) * max_tile_entries * esize + 2 * (ntiles * (sizeof(geom_t) + sizeof(tile_t)) + max_chunks * sizeof(chunk_t))
                  + nslots * sizeof(slot_t)
                  + size_t(ncaches) * hs_caches_bytes() + ntiles * sizeof(int) + 64 * 32;
@@ -469,10 +518,10 @@ struct engine_t {
     stats.arena_bytes = bytes;
 #ifndef __wasm__
     if (opts.verbose)
-      slog("arena %.1f MB: slice tables %.1f, mover tables %.1f, row blocks %.1f, staging %.1f, codec caches %.1f, bookkeeping %.1f (prefix %d, %d slots, max tile %lld entries)",
+      slog("arena %.1f MB: slice tables %.1f, mover tables %.1f, row blocks %.1f, staging %.1f, codec caches %.1f, prediction %.1f, bookkeeping %.1f (prefix %d, %d slots, max tile %lld entries)",
            bytes / double(1 << 20), table_bytes / double(1 << 20), (max_s0_bytes + max_wins0_bytes) / double(1 << 20),
            double(row_slots) * max_rows * sizeof(set1_info_t) / double(1 << 20), double(nslots) * max_tile_entries * esize / double(1 << 20),
-           double(ncaches) * hs_caches_bytes() / double(1 << 20),
+           double(ncaches) * hs_caches_bytes() / double(1 << 20), predict_bytes / double(1 << 20),
            (2.0 * (ntiles * (sizeof(geom_t) + sizeof(tile_t)) + max_chunks * sizeof(chunk_t)) + nslots * sizeof(slot_t) + ntiles * sizeof(int)) / double(1 << 20),
            k, nslots, (long long)max_tile_entries);
 #endif
@@ -490,6 +539,17 @@ struct engine_t {
     }
     caches = arena.alloc<uint8_t>(size_t(ncaches) * hs_caches_bytes());
     order = arena.alloc<int>(ntiles);
+    scratch = arena.alloc<facts_t>(nscratch);
+    for (int i = 0; i < nscratch; i++) {
+      auto& F = scratch[i];
+      for (u64x2** p : {&F.open, &F.known, &F.threat, &F.x}) *p = arena.alloc<u64x2>(max_chunk_entries);
+      F.words = arena.alloc<uint32_t>(predict_words(max_chunk_entries));
+      F.columns = arena.alloc<facts_t::column_t>(max_columns);
+    }
+    for (auto& f : fives) {
+      f.pairs = arena.alloc<fives_t::pair_t>(max_fives);
+      f.wins = arena.alloc<halfsuper_s>(max_fives);
+    }
   }
   ~engine_t() {
     pages.destroy();
@@ -545,6 +605,11 @@ struct engine_t {
       w.n = t.n; w.count = t.count; w.nchild = 0; w.child = nullptr; w.rel = nullptr;
       w.wins0 = reinterpret_cast<halfsuper_s*>(s0_memory[1]);
       memcpy(w.wins0, t.wins0, size_t(t.count) * 16);
+      if (predicts(w.n)) {
+        w.nchild = t.nchild;
+        w.child = reinterpret_cast<uint32_t*>(s0_memory[1] + ((size_t(t.count) * 16 + 63) & ~size_t(63)));
+        memcpy(w.child, t.child, size_t(t.count) * t.nchild * 4);
+      }
     }
     const helper_t<> H{I, n};
     t.n = n; t.count = H.sets0().size; t.nchild = S - H.k0();
@@ -556,11 +621,119 @@ struct engine_t {
     pool.run(min(t.count, 64), s0_item, &J);
     return t;
   }
-  // Win masks of the input slice m = n+1 (decoding needs nothing else per column)
+  // Win masks of the input slice m = n+1, and child rows if it is predicted (decoding needs nothing else per column)
   const s0_tables_t& wins0_table(const int m) {
     if (s0_tables[0].n == m) return s0_tables[0];
     NON_WASM_ASSERT(s0_tables[1].n == m);
     return s0_tables[1];
+  }
+
+  struct fives_job_t { engine_t* E; fives_t* f; };
+  static void fives_item(void* ctx, const int c, int) {
+    auto& J = *static_cast<fives_job_t*>(ctx);
+    auto& f = *J.f;
+    const helper_t<> H{J.E->I, f.n};
+    const auto sets = make_sets(J.E->S, H.k0() + 1);
+    for (int i = c; i < f.count; i += 64) {
+      const side_t s = H.root0() | side(J.E->I.empty, sets, get(sets, i));
+      const auto same = halfsuper_wins(s, H.parity()), flip = halfsuper_wins(s, !H.parity());
+      f.pairs[i] = {same.s, flip.s};
+      f.wins[i] = (same | rmax(flip)).s;
+    }
+  }
+  void prepare_fives(const int n) {
+    auto& f = fives[n % 3];
+    if (f.n == n) return;
+    f.n = n;
+    f.count = choose(S, (n >> 1) + 1);
+    fives_job_t J{this, &f};
+    pool.run(min(f.count, 64), fives_item, &J);
+  }
+
+  // Work out all we cheaply can about each entry of rows [lo,hi) of a tile.  An entry's rotations are
+  // the ones where the mover wins (strict) or doesn't lose (!strict).
+  //
+  // 1. The mover wins if some stone makes five at once, or makes five after some rotation.  If the
+  //    opponent gets five from the same rotation it is a tie, which is only good enough if !strict.
+  // 2. Otherwise the mover loses if every move leaves the opponent a winning reply.  Say a rotation
+  //    leads to a state where the opponent wins by placing at any of a set of spots.  Our stone can
+  //    take only one of them, so we are lost there exactly if there are two or more, or if the
+  //    opponent has five already.  Losing means that holds for every rotation, so all moves together
+  //    cost one rmax.  This hardly ever settles anything in strict slices, so there we skip it.
+  __attribute__((noinline)) void facts(const int n, const geom_t& g, const int lo, const int hi, const row_block_t& R, const wins1_t* wins1,
+             const s0_tables_t& S0, const bool strict, facts_t& F) const {
+    const helper_t<> H{I, n};
+    const int k0 = H.k0(), k1 = H.k1(), free = S - k1, nempty = free - k0;
+    const auto& mine = fives[n % 3];
+    const auto& theirs = fives[(n+1) % 3];
+    // Which of a row's free spots each column's stones take and leave, the same for every row
+    uint32_t mask = subset_mask(make_sets(free, k0), g.colbase);
+    for (int col = 0; col < g.ncols; col++, mask = next_subset(mask)) {
+      auto& K = F.columns[col];
+      int stones = 0, empties = 0;
+      for (int q = 0; q < free; q++) {
+        if (mask >> q & 1) K.stones[stones++] = q;
+        else { K.below[empties] = stones; K.empties[empties++] = q; }
+      }
+    }
+    const auto sets1 = H.sets1();
+    int i = 0;
+    for (int s1 = lo; s1 < hi; s1++) {
+      const uint8_t* empty0 = R.infos[s1 - g.rowbase].empty0;
+      const wins1_t& w1 = wins1[s1];
+      const halfsuper_t row_domain = ~w1.after, before = w1.before;
+      // The opponent's fives after placing at each free spot
+      halfsuper_t reply[MID_MAX_SPOTS], reply_now[MID_MAX_SPOTS], threat[MID_MAX_SPOTS];
+      const set_t set1 = get(sets1, s1);
+      for (int q = 0; q < free; q++) {
+        const int e = empty0[q], j = e - q;  // j stones of set1 lie below e
+        uint32_t row = choose(e, j+1);
+        for (int a = 0; a < k1; a++) row += choose(set1 >> 5*a & 0x1f, a + (a >= j) + 1);
+        reply_now[q] = theirs.pairs[row].same;
+        threat[q] = theirs.pairs[row].flip;
+        reply[q] = theirs.wins[row];
+      }
+      for (int col = 0; col < g.ncols; col++, i++) {
+        const auto& K = F.columns[col];
+        uint32_t s0 = 0;
+        for (int j = 0; j < k0; j++) s0 += fast_choose(empty0[K.stones[j]], j+1);
+        const uint32_t* child = &S0.child[int64_t(s0) * S0.nchild];
+        halfsuper_t same = 0, flip = 0, threats = 0;
+        for (int z = 0; z < nempty; z++) {
+          const int q = K.empties[z];
+          const auto& p = mine.pairs[child[empty0[q] - K.below[z]]];
+          same |= p.same;
+          flip |= p.flip;
+          threats |= threat[q];
+        }
+        const halfsuper_t domain = strict ? row_domain : row_domain & ~halfsuper_t(S0.wins0[s0]);
+        const halfsuper_t win = domain & (same | rmax(strict ? flip & ~before : flip));
+        halfsuper_t loss = 0;
+        if (!strict) {
+          halfsuper_t one = 0, two = 0;
+          for (int z = 0; z < nempty; z++) {
+            const auto r = reply[K.empties[z]];
+            two |= one & r;
+            one |= r;
+          }
+          // A reply whose rotation could give us five too might only tie, so don't count those
+          if (const auto both = threats & same) {
+            const auto sure = ~rmax(both);
+            one = two = 0;
+            for (int z = 0; z < nempty; z++) {
+              const int q = K.empties[z];
+              const auto r = reply_now[q] | (reply[q] & sure);
+              two |= one & r;
+              one |= r;
+            }
+          }
+          loss = ~rmax(~(before | two));
+        }
+        F.known[i] = win.s.x;
+        F.open[i] = (domain & ~win & ~loss).s.x;
+        F.threat[i] = threats.s.x;
+      }
+    }
   }
 
   // Same as make_set1_info (internal.h), but offset1p via suffix sums: O(k0 (k1 + spots)) rather than
@@ -638,12 +811,13 @@ struct engine_t {
 
   // Staging slot for input tile id, decoding it if needed.  needed lists tiles that must not be evicted.
   struct decode_job_t {
-    engine_t* E; int n, id; const geom_t* g; const tile_t* t; halfsuper_s* data;
+    engine_t* E; int m, id; const geom_t* g; const tile_t* t; halfsuper_s* data;
     bool turn_aggressive; const s0_tables_t* S0; const row_block_t* R; sets_t sets0p; const wins1_t* wins1;
   };
   static void decode_item(void* ctx, const int c, const int me) {
     auto& J = *static_cast<decode_job_t*>(ctx);
     if (J.E->merged) { decode_item_merged(J, c, me); return; }
+    if (J.E->predicts(J.m)) { decode_item_predicted(J, c, me); return; }
     const geom_t& g = *J.g;
     page_reader_t reader{&J.E->pages, J.E->chunks[J.E->in][J.t->first_chunk + c].first_page[0]};
     hs_caches_init(J.E->cache(me));
@@ -694,6 +868,32 @@ struct engine_t {
             cur.step(I1);
           }
         }
+      }
+    }
+  }
+  static void decode_item_predicted(decode_job_t& J, const int c, const int me) {
+    engine_t& E = *J.E;
+    const geom_t& g = *J.g;
+    const int nchunks = J.t->nchunks;
+    const int lo = chunk_lo(g, c, nchunks), hi = chunk_lo(g, c+1, nchunks);
+    facts_t& F = E.scratch[me];
+    E.facts(J.m, g, lo, hi, *J.R, J.wins1, *J.S0, J.turn_aggressive, F);
+    page_reader_t reader{&E.pages, E.chunks[E.in][J.t->first_chunk + c].first_page[0]};
+    const int nwords = page_reader_t::fetch(&reader);
+    for (int i = 0; i < nwords; i++) F.words[i] = page_reader_t::fetch(&reader);
+    predict_decode((hi - lo) * g.ncols, g.ncols, F.open, F.threat, F.known, F.words, F.x);
+    const u64x2* x = F.x;
+    for (int s1 = lo; s1 < hi; s1++) {
+      const wins1_t& w1 = J.wins1[s1];
+      halfsuper_s* out = J.data + int64_t(s1 - g.rowbase) * g.ncols;
+      if (J.turn_aggressive) {
+        for (int col = 0; col < g.ncols; col++) out[col] = rmax(~halfsuper_t(*x++)) | w1.before;
+      } else {
+        const set1_info_t& I1 = J.R->infos[s1 - g.rowbase];
+        cursor_t cur;
+        cur.start(I1, J.sets0p.k, subset_mask(J.sets0p, g.colbase));
+        for (int col = 0; col < g.ncols; col++, cur.step(I1))
+          out[col] = rmax(~(halfsuper_t(*x++) | J.S0->wins0[cur.s0])) | w1.before;
       }
     }
   }
@@ -763,6 +963,11 @@ struct engine_t {
     hs_encoder_t enc(E.cache(me), page_writer_t::emit, &writer);
     const int nchunks = J.t->nchunks;
     const int lo = chunk_lo(g, c, nchunks), hi = chunk_lo(g, c+1, nchunks);
+    const bool predict = E.predicts(n);
+    facts_t* F = predict ? &E.scratch[me] : nullptr;
+    if (predict)
+      E.facts(n, g, lo, hi, *J.R, J.wins1, *J.S0, J.turn_aggressive, *F);
+    int entry = 0;
     for (int s1 = lo; s1 < hi; s1++) {
       const set1_info_t& I1 = J.R->infos[s1 - g.rowbase];
       const wins1_t& w1 = J.wins1[s1];
@@ -790,6 +995,19 @@ struct engine_t {
         const halfsuper_t wins0 = J.S0->wins0[s0];
         const halfsuper_t inplay = ~(wins0 | w1.after);
         halfsuper_t us = {0};
+        if (predict) {
+          // Only the open rotations still need the children
+          const halfsuper_t open(F->open[entry]);
+          if (open)
+            for (uint32_t empties = J.all_spots & ~(set0 | set1); empties; empties &= empties - 1) {
+              const int i = rel[__builtin_ctz(empties)];
+              us |= J.in[i](child[i], cs1p[i]);
+              if (!(open & ~us)) break;
+            }
+          F->x[entry] = (us & open).s.x | F->known[entry];
+          entry++;
+          continue;
+        }
         if (J.done && !J.turn_aggressive)
           us = ~halfsuper_t(0);
         if (J.early_exit) {
@@ -814,6 +1032,12 @@ struct engine_t {
         const halfsuper_t domain = J.turn_aggressive ? ~w1.after : inplay;
         enc.put(to_bits(us & domain), to_bits(domain));
       }
+    }
+    if (predict) {
+      const int nwords = predict_encode(entry, g.ncols, F->open, F->threat, F->x, F->words);
+      page_writer_t::emit(&writer, nwords);
+      for (int i = 0; i < nwords; i++) page_writer_t::emit(&writer, F->words[i]);
+      return;
     }
     enc.finish();
   }
@@ -933,6 +1157,9 @@ struct engine_t {
     const int n = B.n, P1 = B.P1;
     const int m = n + 1;
     batch_clock = clock;
+    if (predicts(n) || (n < S && predicts(m)))
+      for (int i = 0; i < 3; i++)
+        if ((i < 2 && predicts(n)) || (i && predicts(m))) prepare_fives(n + i);
     s0_table(n);  // Build the output slice's mover table first, moving the input slice's win masks aside
     // Assign staging slots to every needed input, evicting the least recently used unneeded tiles
     if (n < S) {
@@ -966,9 +1193,9 @@ struct engine_t {
         const int id = B.dtile[d];
         const geom_t& g = geom[in][id];
         const tile_t& t = tiles[in][id];
-        // Merged mode needs the mover's tables on every turn
-        const bool per_column = merged || !turn_aggressive;
-        B.djobs[d] = decode_job_t{this, n, id, &g, &t, slot_data(t.slot), turn_aggressive,
+        // Merged mode and predicted slices need the mover's tables on every turn
+        const bool per_column = merged || predicts(m) || !turn_aggressive;
+        B.djobs[d] = decode_job_t{this, m, id, &g, &t, slot_data(t.slot), turn_aggressive,
                                   per_column ? &wins0_table(m) : nullptr,
                                   per_column ? &row_block(m, id >> k, g.rowbase, g.nrows) : nullptr,
                                   make_sets(S - H.k1(), H.k0()), slice_table(m).wins1};
@@ -1045,6 +1272,7 @@ struct engine_t {
       slice_tables[i].n = -1;
       for (int id = 0; id < ntiles; id++) { geom[i][id] = geom_t(); tiles[i][id] = tile_t(); }
     }
+    for (auto& f : fives) f.n = -1;
     for (auto& r : row_blocks) r.n = -1;
     for (int s = 0; s < nslots; s++) slots[s] = slot_t();
     in = 0; out = 1;

@@ -176,6 +176,49 @@ template<class V, PENTAGO_IF_VECTOR(V)> static inline int popcount(const V v) {
 #endif
 }
 
+// table[index[i]] for each byte.  Indices must be below 16.
+static inline u8x16 swizzle(const u8x16 table, const u8x16 index) {
+#if PENTAGO_NEON
+  return (u8x16)vqtbl1q_u8((uint8x16_t)table, (uint8x16_t)index);
+#elif PENTAGO_WASM_SIMD
+  return (u8x16)wasm_i8x16_swizzle((v128_t)table, (v128_t)index);
+#elif PENTAGO_SSE4
+  return (u8x16)_mm_shuffle_epi8((__m128i)table, (__m128i)index);
+#else
+  u8x16 r;
+  for (int i = 0; i < 16; i++) r[i] = table[index[i]];
+  return r;
+#endif
+}
+
+// Spread consecutive bits of a stream over the set bits of mask, lowest first: pdep on 128 bits.
+// The bits start at bit pos of p, which must be readable for 17 bytes past byte pos / 8.
+static inline u64x2 deposit(const uint8_t* p, const uint64_t pos, const u64x2 mask) {
+  // The stream's next 128 bits.  Lanes of the second load start 8 bits later, so they supply the top bits.
+  const int shift = pos & 7;
+  p += pos >> 3;
+  const u8x16 bits = (u8x16)(load<u64x2>(p) >> shift | load<u64x2>(p + 1) << (8 - shift));
+  // Each byte of mask starts reading after the set bits of the bytes below it
+  const u8x16 zero = {};
+  u8x16 at = __builtin_shufflevector(zero, popcount8((u8x16)mask), 0, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30);
+  at += (u8x16)((u64x2)at << 8);
+  at += (u8x16)((u64x2)at << 16);
+  at += (u8x16)((u64x2)at << 32);
+  at += __builtin_shufflevector(zero, at, 0, 0, 0, 0, 0, 0, 0, 0, 23, 23, 23, 23, 23, 23, 23, 23);
+  // Peel off the lowest remaining bit of every byte.  Few bytes of a sparse mask have more than three.
+  const u8x16 power = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
+  u8x16 left = (u8x16)mask, r = zero;
+  const auto peel = [&]() __attribute__((always_inline)) {
+    const u8x16 low = left & -left;
+    r |= low & (u8x16)((swizzle(bits, at >> 3 & 15) & swizzle(power, at & 7)) != 0);
+    left ^= low;
+    at += 1;
+  };
+  peel(); peel(); peel();
+  while (__builtin_expect(any(left), 0)) peel();
+  return (u64x2)r;
+}
+
 // Smallest lane.  Clang has a builtin; GCC gets a tree of pairwise lane minimums
 static inline uint8_t min_lane(u8x16 v) {
 #if PENTAGO_NEON

@@ -4,6 +4,7 @@
 #include "pentago/mid/cases17.h"
 #include "pentago/mid/codec.h"
 #include "pentago/mid/midengine.h"
+#include "pentago/mid/predict.h"
 #include "pentago/base/board.h"
 #include "pentago/utility/random.h"
 #include "pentago/utility/log.h"
@@ -75,6 +76,40 @@ TEST(roundtrip) {
       }
       i += row;
     }
+  }
+}
+
+// The predictive codec on entries that resemble their neighbors to varying degrees, down to pure noise,
+// where rare groups overflow or everything is raw
+TEST(predict_roundtrip) {
+  Random random(8);
+  const auto bits = [&](const int halvings) {  // Each bit set with probability 2^-halvings
+    u64x2 x = ~u64x2{};
+    for (int i = 0; i < halvings; i++) x &= u64x2{random.bits<uint64_t>(), random.bits<uint64_t>()};
+    return x;
+  };
+  static u64x2 open[2400], known[2400], threat[2400], x[2400], y[2400];
+  for (const int trial : range(200)) {
+    const int ncols = random.uniform<int>(1, 60), rows = random.uniform<int>(1, 40), n = ncols * rows;
+    const int noise = trial % 10, closed = trial / 10 % 4;
+    for (const int i : range(n)) {
+      open[i] = trial % 7 == 6 && random.uniform<int>(0, 3) ? u64x2{} : ~bits(closed);
+      if (closed == 0) open[i] = trial % 3 ? ~u64x2{} : u64x2{};
+      known[i] = bits(1) & ~open[i];
+      threat[i] = bits(1);
+      const u64x2 from = i >= ncols && trial & 1 ? x[i - ncols] : i ? x[i - 1] : bits(1);
+      // Half the time noise comes in bursts, so that the sampled plan is wrong for some entries
+      const bool burst = trial & 2 && i % 3 != 1;
+      x[i] = ((from ^ (burst ? bits(1) : noise ? bits(noise) : u64x2{})) & open[i]) | known[i];
+    }
+    vector<uint32_t> words(predict_words(n), 0xdeadbeef);
+    const int used = predict_encode(n, ncols, open, threat, x, words.data());
+    ASSERT_LE(used, predict_words(n));
+    // The decoder may read past the end, but must not depend on what is there
+    for (int i = used; i < int(words.size()); i++) words[i] = random.bits<uint32_t>();
+    predict_decode(n, ncols, open, threat, known, words.data(), y);
+    for (const int i : range(n))
+      ASSERT_TRUE(!any(x[i] ^ y[i])) << "trial " << trial << ", ncols " << ncols << ", rows " << rows << ", entry " << i;
   }
 }
 

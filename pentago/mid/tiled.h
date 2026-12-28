@@ -6,7 +6,8 @@
 // of columns, so a tile is a rectangular sub-array and the existing index arithmetic applies
 // unchanged.  An output tile depends on at most k+1 input tiles (the same pattern, or the pattern
 // with one prefix spot filled by the mover), so we decode only those into dense staging, run the
-// inner loop, and encode the result straight from the loop with the codec in codec.h.
+// inner loop, and encode the result straight from the loop with the codec in codec.h, or for the
+// largest slices the smaller one in predict.h.
 //
 // Output tiles are grouped by row pattern, which is exactly the set of consumers of each input tile,
 // so every input tile is decoded once and freed when its group finishes, keeping about one slice live.
@@ -26,6 +27,7 @@ struct tiled_options_t {
   int threads = 1;       // Participants in the worker pool, including the caller
   bool early_exit = true;  // Stop reading children once the mover's set covers every in-play rotation
   bool merged = false;     // One pass computing win and not-lose together: about 30% faster, 1.4-1.6x the memory
+  bool predict = true;     // Unless merged, code the largest slices with predict.h: up to 40% less memory, 10-15% slower
   bool verbose = false;  // Print per slice memory and timing (native only)
 };
 

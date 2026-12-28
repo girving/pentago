@@ -115,7 +115,7 @@ mid = declare_dependency(
     link_with: library('mid', ['pentago/mid/midengine.cc'], dependencies: [high]),
     dependencies: [high])
 tiled = declare_dependency(
-    link_with: library('tiled', ['pentago/mid/codec.cc', 'pentago/mid/tiled.cc'], dependencies: [mid]),
+    link_with: library('tiled', ['pentago/mid/codec.cc', 'pentago/mid/predict.cc', 'pentago/mid/tiled.cc'], dependencies: [mid]),
     dependencies: [mid])
 
 tie = declare_dependency(

@@ -58,7 +58,7 @@ build () {
 }
 
 mid_srcs=(
-  "$root"/pentago/mid/{halfsuper,midengine,codec,tiled}.cc
+  "$root"/pentago/mid/{halfsuper,midengine,codec,predict,tiled}.cc
   "$root"/pentago/cascade/{cascade,halfengine,tie}.cc
   "$root"/pentago/high/board.cc
   "$root"/pentago/utility/wasm_alloc.cc
