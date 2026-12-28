@@ -18,12 +18,12 @@ a release build (-O2, `NDEBUG`).
 
 - System libraries (zlib, liblzma, libcurl, libcrypto, and optionally MPI) come from Homebrew, macOS, or
   apt. Without MPI, `endgame-mpi` and `mpi_test` are silently left out.
-- snappy, xz's sources (for `xz.wasm`), and esbuild are pinned with checksums in
+- snappy and esbuild are pinned with checksums in
   `subprojects/*.wrap`, with their build files in `subprojects/packagefiles`. The first setup downloads
   them; after that builds work offline. A new worktree can copy `subprojects/packagecache` instead.
 - Meson has no globs: add new `.cc` files to `meson.build` (headers are found automatically).
 - Generated tables are in `build/release/pentago/base/gen`; the only `meson.build` files in
-  subdirectories are there (so the includes work), `pentago/blocks`, `web/client`, `web/server`,
+  subdirectories are there (so the includes work), `pentago/blocks`, `web/client`,
   and `web/worker`.
 
 In Claude remote containers (claude.ai/code), run `bin/sandbox-setup` once first: it installs meson, the
@@ -82,7 +82,6 @@ libraries, clang/lld, and MPI, and clones snappy, which the container's network 
 - `pentago/blocks/` — recompressed values for fast single lookups: file format (`format.md`), codec, its
   trained model, the wasm decoder, and `convert`, which makes the files
 - `web/worker/` — Cloudflare worker that answers lookups from R2
-- `web/server/` — the older Node.js backend (Google Cloud Functions), whose board code the worker shares
 - `web/client/` — JavaScript + WebAssembly frontend
 
 ## IMPORTANT: Do not commit until the user has reviewed the code
@@ -196,8 +195,9 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
 ## Lookup worker (web/worker)
 
 - Answers `https://perfect-pentago.net/backend/<board>` from block files in the R2 bucket `pentago`, with the
-  same responses as `web/server`. It is part of the site's one Cloudflare worker, so `web/client/deploy`
-  publishes it (`web/client/wrangler.jsonc` has its bindings).
+  same responses as the Node.js server on Google Cloud it replaced (deleted 2026-12-29; its code is tag
+  `archive/web-server`, which reads the now empty bucket `pentago-us-central1`). It is part of the site's one
+  Cloudflare worker, so `web/client/deploy` publishes it (`web/client/wrangler.jsonc` has its bindings).
 - **Costs are bounded by design, so keep them so**: the free plan stops at 100,000 requests a day, and every
   R2 read is first counted by one of 16 `Lookups` Durable Objects, which allow 300,000 a day in total to stay
   within R2's 10 million free reads a month. Past that, uncached lookups get a 503 until midnight UTC.
@@ -218,43 +218,18 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
 - `pentago/blocks/codec.h` and `model.bin` are part of the file format: any change to the codec's arithmetic
   makes the files in R2 unreadable. `convert_test` pins a hash of the encoder's output.
 - `convert` rereads every chunk it writes. All of slices 0-16 take 48 Arm Neoverse N1 cores about 5 hours; run
-  it on a Google Cloud machine in us-central1 with `--credentials metadata`, as the input is there. A slice
+  it on a Google Cloud machine in us-west1 with `--credentials metadata`, as the input is there. A slice
   can't be resumed, so expect to lose work on spot machines.
+- The original format's slices 0-16 (873 GB) are only in `gs://pentago-archive` (us-west1, Archive class: about $44
+  to read it all back, plus network), which `convert` reads and C++ can too. The site doesn't use it.
+- **Zero npm dependencies, by design.** Don't add packages; write small modules instead.
+- `max_slice` in `blocks.js` is 16, and boards that need a deeper slice (`slice_needed`) get a 400 ("computed
+  locally"). That leaves 15 or fewer stones, plus 16 about to rotate, exactly what the client looks up (`remote` in
+  `app.js`).
+- Add ad hoc checks to `unit.js` as permanent tests when generally useful.
 - Tests: `meson test -C build/release worker_unit`. To run the real worker locally, `wrangler dev --local` in a
   directory from `web/client/stage`, after filling its simulated bucket with
   `wrangler r2 object put pentago/slice-N.blocks --file ... --local`.
-
-## Web server (web/server)
-
-- Replaced by `web/worker`, which nothing on the site bypasses any more: the old Firebase copy, which visitors with
-  old DNS data still reach, redirects `/backend` to the worker's `workers.dev` address. To be turned off. It is the
-  1st gen function `pentago` in project `naml-148801`, at `cloudfunctions.net/pentago/<board>`; `board_name` in
-  `index.js` strips the `/backend` prefix that Firebase used to send.
-- **Zero npm dependencies, by design.** Auth (`auth.js`), HTTP (`request.js`), logging (`log.js`), the
-  LRU cache (`lru.js`), and xz decoding (`xz.js` + meson-built `xz.wasm`) are all small in-repo modules.
-  Don't add packages; extend these instead. `package.json` stays because Cloud Functions requires it.
-- The original format's slices 0-16 (873 GB) are in two Google buckets with identical contents,
-  `pentago-us-central1`, which this server and `convert` read, and `pentago-archive` (Archive class: about $44 to
-  read it all back).
-- `make test` runs the offline suite, `make test-all` adds lookups against the real bucket (needs
-  `gcloud auth application-default login`). Both build `xz.wasm` via meson first.
-- `./deploy` needs a gcloud project: set `CLOUDSDK_CORE_PROJECT` to the project of the service account
-  in `deploy` (the local gcloud config has no default). Cloud Functions gen1 installs only
-  `dependencies`, never devDependencies, and ships its own functions-framework.
-  `gcloud meta list-files-for-upload .` shows exactly what a deploy uploads.
-- Smoke test a deploy with boards the function has never served (responses carry a one-year
-  cache-control, so repeats may not reach the function), compare against a local `Values.values`
-  run, and read `gcloud functions logs read pentago --region us-central1`.
-- Add ad hoc checks to `unit.js` as permanent tests when generally useful; `token_source` takes
-  `{adc, metadata_host}` options so tests never touch global environment.
-- `maxSlice` in `values.js` is 16, and boards that need a deeper slice (`slice_needed`) get a 400
-  ("computed locally"). That leaves 15 or fewer stones, plus 16 about to rotate, exactly what the client
-  looks up (`remote` in `app.js`). The site no longer reads slice 17, which was
-  deleted from both buckets on 2026-12-28.
-- Cost exposure: the function is public; `--max-instances` in `deploy` is the spend bound (gen1
-  serves one request per instance). Slices 15-16 are Coldline, so cache-miss floods cost retrieval
-  plus 2.5x per-op fees. A kill switch that only revokes `allUsers` invoker on the function (not
-  billing) was discussed but not built.
 
 ## Web client (web/client)
 
@@ -268,8 +243,9 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
 - DNS is at Cloudflare; the registrar is Squarespace. Set in the dashboard, not in `wrangler.jsonc`: Always
   Use HTTPS, the redirect from `www`, and Web Analytics off (it injects a script into pages by default, but
   only for browser-like requests, so plain curl doesn't show it).
-- `firebase.json` describes the old Firebase site (`perfect-pentago` in project `naml-148801`), kept as a
-  fallback until it is turned off. The project's default site `naml-148801` is unrelated: never deploy to it.
+- `firebase.json` describes the old Firebase site (`perfect-pentago` in project `naml-148801`), which
+  visitors with old DNS data still reach until it is turned off. It redirects `/backend` to the worker's
+  `workers.dev` address. The project's default site `naml-148801` is unrelated: never deploy to it.
 - One wasm module, `mid.wasm`, built with shared memory and atomics: it serves the cascade, dense
   midsolve, and tiled solver, single threaded solves included (no slower than a plain build).
 - Threads need cross-origin isolation: COOP `same-origin` and COEP `require-corp` in `public/_headers`
@@ -294,7 +270,7 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
   Mac (likely throttling); time solves in node (`mid_sync.js`, run from a tree like the one
   `web/client/unit_test.sh` assembles).
 
-## Freestanding wasm builds (web/client/build-wasm, web/server/build-wasm)
+## Freestanding wasm builds (web/client/build-wasm, pentago/blocks/build-wasm)
 
 - `web/client/build-wasm` writes a depfile, so ninja rebuilds `mid.wasm` when any source or header changes.
 - clang's builtin `inttypes.h` does `#include_next <inttypes.h>` and fails without a libc one; supply
@@ -306,6 +282,3 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
 - Size: keep cold code `WASM_SMALL` and invariant asserts `NON_WASM_ASSERT` (assert strings cost
   bytes). Whole-file `minsize` on `tie.cc`, `halfengine.cc`, `codec.cc`, or `tiled.cc` saves 5-13 KB
   each but slows the cascade or tiled solve by 1-11%, so don't.
-- liblzma: define `HAVE_CONFIG_H` and supply `config.h` (its fallback header includes `<inttypes.h>`
-  unconditionally otherwise); `filter_decoder.c` includes the simple/delta filter headers even when
-  those filters are compiled out, so keep their `-I` paths.

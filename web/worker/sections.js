@@ -1,16 +1,13 @@
 // Sections of boards (how many stones each quadrant has) and the symmetries that standardize them
-//
-// Shared by both readers: block_cache.js for the original files, and web/worker/blocks.js for the recompressed ones.
 
-'use strict'
-const tables = require('./tables.js')
+import { rotation_minimal_quadrants_offsets as offsets } from './tables.js'
 const floor = Math.floor
 const pow = Math.pow
 
 // Useful types
 //   type section_t = [[int]*2]*4
 
-function board_section(board) {  // → section_t
+export function board_section(board) {  // → section_t
   const section = [[0,0],[0,0],[0,0],[0,0]]
   for (let q = 0; q < 4; q++) {
     const quad = board.quads[q]
@@ -23,7 +20,7 @@ function board_section(board) {  // → section_t
   return section
 }
 
-function transform_section(global, section) {  // → section_t
+export function transform_section(global, section) {  // → section_t
   const source = [[0,1,2,3],[1,3,0,2],[3,2,1,0],[2,0,3,1]][global & 3]
   const t = [section[source[0]], section[source[1]], section[source[2]], section[source[3]]]
   if (global & 4)
@@ -31,12 +28,12 @@ function transform_section(global, section) {  // → section_t
   return t
 }
 
-function section_sig(s) {
+export function section_sig(s) {
   const n =  s[0][0] | s[0][1]<<4 | s[1][0]<<8 | s[1][1]<<12 | s[2][0]<<16 | s[2][1]<<20 | s[3][0]<<24 | s[3][1]<<28
   return n < 0 ? n + 4294967296 : n
 }
 
-function standardize_section(section) {  // → [section_t, global]
+export function standardize_section(section) {  // → [section_t, global]
   let best = section
   let best_sig = section_sig(best)
   let best_g = 0
@@ -52,12 +49,11 @@ function standardize_section(section) {  // → [section_t, global]
   return [best, best_g]
 }
 
-function section_sum(section) {  // → int
+export function section_sum(section) {  // → int
   return section.reduce((a, s) => a + s[0] + s[1], 0)
 }
 
-function section_shape(section) {  // → int
-  const offsets = tables.rotation_minimal_quadrants_offsets
+export function section_shape(section) {  // → int
   return section.map(([black, white]) => {
     const i = ((black * (21-black)) >> 1) + white
     return offsets[i + 1] - offsets[i]
@@ -76,7 +72,7 @@ const matrices = [
 ]
 
 // Global board transformation, operating in ternary, returning quads rather than board_t
-function global_transform_board(global, board) {  // → quads = [number]*4
+export function global_transform_board(global, board) {  // → quads = [number]*4
   const place = (x, y) => pow(3, 3*(x%3)+(y%3))
   const M = matrices[global]
   const quads = [0, 0, 0, 0]
@@ -93,7 +89,7 @@ function global_transform_board(global, board) {  // → quads = [number]*4
 }
 
 // Compute all sections that root depends on, organized by slice
-function descendent_sections(max_slice) {  // → [[section_t]]
+export function descendent_sections(max_slice) {  // → [[section_t]]
   const root = [[0,0],[0,0],[0,0],[0,0]]
   if (!(0 <= max_slice && max_slice <= 18))
     throw Error('invalid max_slice ' + max_slice)
@@ -127,13 +123,3 @@ function descendent_sections(max_slice) {  // → [[section_t]]
     slice.sort((a,b) => section_sig(a) - section_sig(b))
   return slices
 }
-
-// Exports
-exports.board_section = board_section
-exports.transform_section = transform_section
-exports.section_sig = section_sig
-exports.standardize_section = standardize_section
-exports.section_sum = section_sum
-exports.section_shape = section_shape
-exports.global_transform_board = global_transform_board
-exports.descendent_sections = descendent_sections

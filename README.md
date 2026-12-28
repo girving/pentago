@@ -185,7 +185,6 @@ The code is organized into the following directories:
 * `pentago/cascade`: Cheap provers tried before the midgame solver
 * `pentago/blocks`: Compressed block files that the website looks positions up in, and their codec
 * `web/worker`: Cloudflare worker that looks positions up in the database
-* `web/server`: The previous <a href="https://nodejs.org">node.js</a> lookup server, which shares code with the worker
 * `web/client`: JavaScript + <a href="https://webassembly.org">wasm</a> client
 
 Most files have summarizing comments at the top, but otherwise documentation is scant.

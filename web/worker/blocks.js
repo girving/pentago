@@ -4,8 +4,9 @@
 // both in a Cloudflare worker (edge.js) and in node for tests.
 
 import { board_section, descendent_sections, global_transform_board, section_shape, section_sum,
-         standardize_section } from '../server/sections.js'
-import tables from '../server/tables.js'
+         standardize_section } from './sections.js'
+import { rotation_minimal_quadrants_offsets as offsets,
+         rotation_minimal_quadrants_inverse as inverse } from './tables.js'
 const {ceil, max, min} = Math
 
 // Slices up to this one are served.  Deeper boards are solved on the client (web/client/src/app.js).
@@ -27,7 +28,6 @@ const quadrant_row = ([black, white]) => (black * (21 - black) >> 1) + white
 
 // The quadrants of each row, in the order that indexes entries, as [black, white] 9 bit masks
 const row_quadrants = (() => {
-  const {rotation_minimal_quadrants_offsets: offsets, rotation_minimal_quadrants_inverse: inverse} = tables
   const rows = offsets.slice(1).map((end, i) => Array(end - offsets[i]))
   inverse.forEach((ir, quad) => {
     if (ir & 3)  // Not minimal
@@ -67,7 +67,7 @@ export function locate(board) {
   let position = 0  // Of the chunk within its block
   let entry = 0     // Within the chunk
   for (let i = 0; i < 4; i++) {
-    const ir = tables.rotation_minimal_quadrants_inverse[quads[i]]
+    const ir = inverse[quads[i]]
     const x = ir >> 2
     index.push(x)
     rotations |= (ir & 3) << 2*i

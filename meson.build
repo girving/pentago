@@ -269,5 +269,4 @@ endif
 
 subdir('pentago/blocks')
 subdir('web/client')
-subdir('web/server')
 subdir('web/worker')

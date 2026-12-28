@@ -6,7 +6,7 @@
 // Costs are bounded: past 100,000 requests a day the free plan stops running the worker, and Lookups reads
 // few enough times a day from R2 to stay within R2's free allowance.
 
-import board_t from '../server/board.js'
+import board_t from './board.js'
 import { blocks, max_slice, reads_per_block, slice_needed } from './blocks.js'
 
 const day_ms = 24 * 60 * 60 * 1000

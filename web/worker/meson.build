@@ -1,10 +1,9 @@
 # The Cloudflare worker that answers board value lookups.  It is deployed along with the site: see
 # web/client/wrangler.jsonc, stage, and deploy.
 
-# Bundled with the code it shares with web/server.  Wrangler adds the wasm and text.
+# Bundled into one file.  Wrangler adds the wasm and text.
 edge = custom_target('edge', output: 'edge.js', input: 'edge.js',
-                     depend_files: files('backend.js', 'blocks.js', '../server/board.js', '../server/sections.js',
-                                         '../server/tables.js'),
+                     depend_files: files('backend.js', 'blocks.js', 'board.js', 'sections.js', 'tables.js'),
                      command: esbuild + ['--bundle', '--external:./blocks.wasm', '--external:./usage.txt', '@INPUT@'])
 
 # Everything ../client/stage needs built

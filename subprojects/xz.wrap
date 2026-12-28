@@ -1,6 +1,0 @@
-[wrap-file]
-directory = xz-5.4.5
-source_url = https://github.com/tukaani-project/xz/releases/download/v5.4.5/xz-5.4.5.tar.gz
-source_filename = xz-5.4.5.tar.gz
-source_hash = 135c90b934aee8fbc0d467de87a05cb70d627da36abe518c357a873709e5b7d6
-patch_directory = xz
