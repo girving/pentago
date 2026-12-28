@@ -15,6 +15,8 @@
 namespace pentago {
 namespace end {
 
+using std::unique_ptr;
+
 const int raw_max_fast_compressed_size =
     int(1+snappy::MaxCompressedLength(sizeof(Vector<super_t,2>) * sqr(sqr(block_size))));
 
@@ -75,39 +77,17 @@ void fast_uncompress(RawArray<const uint8_t> compressed, RawArray<Vector<super_t
     die("fast_uncompress: expected count %d, got %d, event 0x%llx",uncompressed.size(),count,event);
 }
 
-#ifdef __clang__
-// __thread is broken under clang on BlueGene, so use pthread function calls instead
-#define USE_PTHREADS 1
-#else
-#define USE_PTHREADS 0
-#endif
-
-#if USE_PTHREADS
-static pthread_key_t buffer_key;
-__attribute__((constructor)) static void create_buffer_key() {
-  const int r = pthread_key_create(&buffer_key,free);
-  if (r)
-    die("local_fast_compress/uncompress: failed to create thread local buffer pthread key: %s",strerror(r));
-}
-#endif
-
-// Thread local temporary buffer for local compression and decompression.
+// Thread local temporary buffer for local compression and decompression, freed at thread exit
 static inline RawArray<Vector<super_t,2>> local_buffer() {
+  struct free_t { void operator()(void* p) const { free(p); } };
+  static thread_local unique_ptr<Vector<super_t,2>,free_t> buffer;
   const int count = ceil_div(raw_max_fast_compressed_size, int(sizeof(Vector<super_t,2>)));
-#if USE_PTHREADS
-  auto buffer = (Vector<super_t,2>*)pthread_getspecific(buffer_key);
-#else
-  static __thread Vector<super_t,2>* buffer = 0;
-#endif
   if (!buffer) {
-    buffer = (Vector<super_t,2>*)malloc(sizeof(Vector<super_t,2>)*count);
+    buffer.reset((Vector<super_t,2>*)malloc(sizeof(Vector<super_t,2>)*count));
     if (!buffer)
       die("local_fast_compress/uncompress: failed to allocate thread local buffer of size %zu",sizeof(Vector<super_t,2>)*count);
-#if USE_PTHREADS
-    pthread_setspecific(buffer_key,buffer); 
-#endif
   }
-  return RawArray<Vector<super_t,2>>(count,buffer);
+  return RawArray<Vector<super_t,2>>(count,buffer.get());
 }
 
 RawArray<uint8_t> local_fast_compress(RawArray<Vector<super_t,2>> uncompressed, const event_t event) {

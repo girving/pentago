@@ -319,7 +319,6 @@ thread_pool_t::thread_pool_t(thread_type_t type, int count, int delta_priority)
   CHECK(pthread_attr_init(&attr));
 
   // Adjust priority
-#if !defined(__bgq__)
   sched_param sched;
   CHECK(pthread_attr_getschedparam(&attr,&sched));
   int policy;
@@ -330,11 +329,6 @@ thread_pool_t::thread_pool_t(thread_type_t type, int count, int delta_priority)
   slog("%s thread pool: threads = %d, priority = %d",
        type==CPU ? "cpu" : type==IO ? "io" : "<unknown>", count, sched.sched_priority);
   CHECK(pthread_attr_setschedparam(&attr,&sched));
-#else
-  // Thread priority setting doesn't seem to work on BlueGene
-  slog("%s thread pool: threads = %d, priority = unchanged",
-       type==CPU ? "cpu" : type==IO ? "io" : "<unknown>", count);
-#endif
 
   // Create threads
   for (int id=0;id<count;id++) {

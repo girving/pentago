@@ -11,10 +11,6 @@ using std::bad_alloc;
 shared_ptr<void> aligned_buffer_helper(size_t alignment, size_t size) {
   if (!size) return nullptr;
 #ifndef __APPLE__
-#ifdef __bgq__
-  // See https://wiki.alcf.anl.gov/parts/index.php/Blue_Gene/Q#Allocating_Memory
-  alignment = max(alignment,size_t(32));
-#endif
   void* start;
   if (posix_memalign(&start,alignment,size)) THROW(bad_alloc);
   void* pointer = start;

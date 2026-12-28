@@ -40,12 +40,7 @@ class compacting_store_t : public noncopyable_t {
 public:
   class lock_t;
 
-#ifdef __bgq__
-  // See https://wiki.alcf.anl.gov/parts/index.php/Blue_Gene/Q#Allocating_Memory
-  static constexpr int alignment = 128;
-#else
   static constexpr int alignment = 64;
-#endif
 
   static uint64_t align_size(const uint64_t size) {
     return (size+alignment-1)&~(alignment-1);
