@@ -4,7 +4,7 @@
 import { parse_board } from './board.js'
 import { strict as assert } from 'assert'
 import { readFileSync } from 'fs'
-import { cascade, midsolve, midsolve_tiled, instantiate } from './mid_sync.js'
+import { cascade, count_stones, midsolve, midsolve_tiled, instantiate } from './mid_sync.js'
 import all_games from './games.js'
 import pending from './pending.js'
 const min = Math.min
@@ -216,6 +216,10 @@ async function test_mid() {
 
 // The tiled solver must agree with midsolve, single threaded and with helper workers, in both modes
 async function test_tiled() {
+  // The stone count picks the mode, so that 16 stone boards stay small
+  for (const {path} of all_games())
+    for (const b of path.map(parse_board))
+      assert.equal(count_stones(b.raw), b.count)
   const solve = async (board, correct, spots, threads, merged) => {
     const start = Date.now()
     check_results(await midsolve_tiled(BigInt(board), threads, merged), correct, spots)

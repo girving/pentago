@@ -1,7 +1,7 @@
 // Web worker for the wasm midsolvers.  Each message is {board, threads, cascade}: threads = 0 runs
 // the dense midsolve, otherwise the tiled solver with that many participants, after trying the cheap
-// prover cascade first if cascade is set.  Instances are fresh per solve since the wasm bump
-// allocator never frees.  Answers strictly in request order.
+// prover cascade first if cascade is set.  The page starts a fresh worker per solve, since the wasm
+// bump allocator never frees.
 
 import {cascade, midsolve, midsolve_tiled} from './mid_sync.js'
 

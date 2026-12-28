@@ -15,9 +15,9 @@ forward engine was essential in developing and testing the backwards engines.
 Descriptions of the various engines are given below.
 
 The easiest interface to the strong solution is the website at
-[perfect-pentago.net](https://perfect-pentago.net), implemented in the `web` directory.  Positions with 16
+[perfect-pentago.net](https://perfect-pentago.net), implemented in the `web` directory.  Positions with 15
 or fewer stones are looked up in a 2.35 TB database (all positions with up to 17
-stones) using a minimal node.js server (`web/server`).  Positions with 17 or more
+stones) using a minimal node.js server (`web/server`).  Positions with 16 or more
 stones are solved from scratch in the client, using engines compiled to WebAssembly:
 cheap provers first for 17 stones, then small-scale backwards engines.
 
@@ -171,6 +171,10 @@ the browser, in about 250 MB.  Most real 17 stone positions don't even need it: 
 cheap provers (`pentago/cascade`), a rotation-abstracted forward search and a tie prover based
 on undoing the opponent's rotations, settles them in well under a second.  The website now
 solves 17 stone positions locally, so slice 18 of the database is no longer kept.
+
+A stronger codec for the largest slices (`pentago/mid/predict.h`), which codes values as surprises
+relative to a prediction from their neighbors, brought 16 stone positions under 1/2 GB, and the
+website now solves those locally too.
 
 Together, the database and the midgame engines comprise a strong solution of pentago.
 Go to [perfect-pentago.net](https://perfect-pentago.net) to see the results.

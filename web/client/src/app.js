@@ -25,35 +25,53 @@ const cache_set = (key, value) => {
   storage.setItem(key, value)
 }
 
-// Run midsolve in a lazily created web worker, so that most visitors never
-// fetch the wasm at all.  The worker answers strictly in request order.
-// 17 stone boards use the cascade, then the tiled solver on as many threads as the
-// browser allows: helper workers need SharedArrayBuffer, which needs the
+// Solve a board in web workers, started only when needed so that most visitors
+// never fetch the wasm at all.  17 stone boards use the cascade, then the tiled
+// solver on as many threads as the browser allows, and 16 stone boards go straight
+// to the tiled solver.  Helper workers need SharedArrayBuffer, which needs the
 // cross-origin isolation headers in firebase.json.  The page starts the
 // helpers on the worker's behalf (see spawn_helper in mid_sync.js).
-let worker = null
-const worker_cbs = []
+//
+// A 16 stone solve can take over a minute and over 400 MB, so there is only ever one
+// solve: a new one stops the last, and its workers are terminated when it ends
+// rather than waiting for the garbage collector to free their memory.
+let solving = null  // {name, promise, stop}
 const local_threads = () =>
   typeof SharedArrayBuffer == 'undefined' ? 1 : Math.max(1, Math.min(8, navigator.hardwareConcurrency || 2))
 // The ?v=<hash> this script was loaded with, passed on to the files it loads (see meson.build)
 const version = new URL(import.meta.url).search
+const start_worker = file => new Worker(new URL(file + version, import.meta.url), {type: 'module'})
 function start_helper(data, port) {
-  const h = new Worker(new URL('mid_helper.js' + version, import.meta.url), {type: 'module'})
+  const h = start_worker('mid_helper.js')
   h.onmessage = e => port.postMessage(e.data)
   h.onerror = e => port.postMessage(e.message || 'could not start')
   port.onmessage = () => { h.terminate(); port.close() }
   h.postMessage(data)
+  return h
 }
-const midsolve = board => new Promise((resolve, reject) => {
-  if (!worker) {
-    worker = new Worker(new URL('mid_worker.js' + version, import.meta.url), {type: 'module'})
-    worker.onmessage = e => e.data?.helper ? start_helper(e.data.helper, e.data.port)
-      : (e.data instanceof Error ? worker_cbs.shift()[1] : worker_cbs.shift()[0])(e.data)
+function midsolve(board) {
+  if (solving?.name == board.name)
+    return solving.promise
+  solving?.stop()
+  const workers = [start_worker('mid_worker.js')]
+  const stop = () => {
+    for (const w of workers)
+      w.terminate()
+    if (solving?.stop == stop)
+      solving = null
   }
-  worker_cbs.push([resolve, reject])
-  worker.postMessage({board: board.raw + '', threads: board.count < 18 ? local_threads() : 0,
-                      cascade: board.count == 17})
-})
+  // If we are stopped early, the promise never settles
+  const promise = new Promise((resolve, reject) => {
+    const finish = (f, x) => { stop(); f(x) }
+    workers[0].onmessage = e => e.data?.helper ? workers.push(start_helper(e.data.helper, e.data.port))
+      : finish(e.data instanceof Error ? reject : resolve, e.data)
+    workers[0].onerror = e => finish(reject, Error(e.message || 'could not start the solver'))
+  })
+  workers[0].postMessage({board: board.raw + '', threads: board.count < 18 ? local_threads() : 0,
+                          cascade: board.count == 17})
+  solving = {name: board.name, promise, stop}
+  return promise
+}
 
 // Values for the empty board and all of its children, baked in so the first
 // page load paints fully with zero network requests.  First moves: corner
@@ -381,7 +399,9 @@ function render() {
   }
   else {
     const start = Date.now()
-    const remote = b.count <= 16  // 17+ stone boards are solved locally (the server reads slices <= 17)
+    // The server reads slices up to 16, which a 16 stone board needs only if it is about to rotate.
+    // Everything later is solved locally.
+    const remote = b.count - b.middle < 16
     // Show the loading animation only once the lookup has proven slow, so
     // fast lookups (warm server, refilling after a cache wipe) don't flash
     // text under the board
@@ -389,7 +409,8 @@ function render() {
       if (board.name == b.name)
         loading(remote ? 'Looking up ' + b.count + ' stone board...'
                        : 'Computing ' + b.count + ' stone board locally' +
-                         (b.count < 18 && local_threads() > 1 ? ' on ' + local_threads() + ' threads...' : '...'))
+                         (b.count < 18 && local_threads() > 1 ? ' on ' + local_threads() + ' threads' : '') +
+                         (b.count == 16 ? ' (may take a minute or two)...' : '...'))
     }, 250)
     const absorb = (op, values) => {
       clearTimeout(slow)

@@ -66,7 +66,8 @@ libraries, clang/lld, and MPI, and clones snappy, which the container's network 
 - `pentago/data/` — file I/O, compression, serialization
 - `pentago/end/` — backward endgame solver (retrograde analysis)
 - `pentago/mid/` — midgame solver: dense midsolve for 18+ stones, tiled compressed solver (`tiled.h`)
-  for 16 and 17 stones in a few hundred MB, threaded
+  for 16 and 17 stones in a few hundred MB, threaded, whose largest slices use the predictive codec
+  in `predict.h` (except in merged mode, which is faster but needs up to twice the memory)
 - `pentago/cascade/` — exact values of 18+ stone boards by cheap provers first: a halfsuper_t forward
   search (`halfengine.h`), then an undo-strategy tie prover (`tie.h`), then midsolve. `children()`
   does a 17 stone board and all its children, or gives up so the client falls back to the tiled solver
@@ -211,7 +212,8 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
 - Add ad hoc checks to `unit.js` as permanent tests when generally useful; `token_source` takes
   `{adc, metadata_host}` options so tests never touch global environment.
 - `maxSlice` in `values.js` is 17: boards with 17+ stones get a 400 ("computed locally"), and a 16
-  stone lookup reads slice 17. The client looks up only 16 or fewer (`remote` in `app.js`).
+  stone lookup reads slice 17. The client looks up only 15 or fewer, plus 16 about to rotate, which
+  read slices up to 16 (`remote` in `app.js`).
 - Cost exposure: the function is public; `--max-instances` in `deploy` is the spend bound (gen1
   serves one request per instance). Slices 15-17 are Coldline, so cache-miss floods cost retrieval
   plus 2.5x per-op fees. A kill switch that only revokes `allUsers` invoker on the function (not
@@ -228,6 +230,9 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
   they were added stays unisolated until its bytes change.
 - Helper workers are started by the page (`start_helper` in `app.js`), not by `mid_worker.js`: some
   browsers, including the desktop app's built-in browser, can't start workers from a worker.
+- `app.js` runs one solve at a time, in workers it terminates afterwards: a 16 stone solve takes
+  30 s on the dev Mac, 79 s on an iPhone 18 Pro, and up to 420 MB, so moving on to another board must
+  stop it. Keep 16 stone solves under 512 MB, for phones.
 - Caching: `index.html` loads `app.js?v=<hash>`, and the hash covers `app.js`, `mid_worker.js`,
   `mid_helper.js`, and `mid.wasm`, which all get the same `?v=`. Those are cached for a year; pages
   keep Firebase's one hour default, and a reload picks up a deploy. Firebase ignores the query, so a

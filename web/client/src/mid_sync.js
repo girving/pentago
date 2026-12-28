@@ -15,9 +15,10 @@ const read = name => node
 const compile = name => read(name).then(b => WebAssembly.compile(b))
 const mid_module = compile('mid.wasm')
 
-// A fresh shared memory: 16 MB to start, growing on demand.  The hardest 16 stone boards found so
-// far peak near 920 MB in the tiled solver, so ask for a 2 GB ceiling and fall back if the platform
-// refuses to reserve that much.  ceiling records the maximum (in 64 KB pages) that worked.
+// A fresh shared memory: 16 MB to start, growing on demand.  The hardest 16 stone board found so far
+// peaks at 420 MB in the tiled solver, but merged mode on 17 stones is faster with more, so ask for a
+// 2 GB ceiling and fall back if the platform refuses to reserve that much.  ceiling records the
+// maximum (in 64 KB pages) that worked.
 let ceiling = 0
 function shared_memory() {
   for (const maximum of ceiling ? [ceiling] : [32768, 16384, 8192]) {
@@ -98,10 +99,21 @@ async function spawn_helper(module, memory, stack) {
   return {worker: {terminate: () => { port1.postMessage('terminate'); port1.close() }}, ready}
 }
 
+// Number of stones on a raw board: nonzero base 3 digits of each 16 bit quadrant
+export function count_stones(raw) {
+  let n = 0
+  for (let b = BigInt(raw) & (1n << 63n) - 1n; b; b >>= 16n)
+    for (let q = Number(b & 0xffffn); q; q = q / 3 | 0)
+      n += q % 3 > 0
+  return n
+}
+
 // Tiled solver, for 16 or more stones.  threads counts the caller, so threads=1 is single threaded
 // and uses mid.wasm; more needs SharedArrayBuffer (cross-origin isolation in browsers).  Merged mode
 // computes win and not-lose in one pass, about 25% faster for 1.5x the compressed memory, so we use
 // it only when the platform grants a 2 GB memory ceiling (merged = null); pass true or false to force.
+// 16 stone boards never use it by default: without it the predictive codec (predict.h) keeps them
+// under 512 MB, for phones, and merged mode would need up to twice that.
 export async function midsolve_tiled(board, threads = 1, merged = null) {
   const memory = shared_memory()
   const M = await instantiate(mid_module, memory)
@@ -111,7 +123,7 @@ export async function midsolve_tiled(board, threads = 1, merged = null) {
     return read_results(M, results_p)
   }
   if (merged === null)
-    merged = ceiling >= 32768
+    merged = ceiling >= 32768 && count_stones(board) > 16
   const module = await mid_module
   const stack_size = 1 << 20
   const helpers = []
