@@ -212,7 +212,8 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
   `{adc, metadata_host}` options so tests never touch global environment.
 - `maxSlice` in `values.js` is 16, and boards that need a deeper slice (`slice_needed`) get a 400
   ("computed locally"). That leaves 15 or fewer stones, plus 16 about to rotate, exactly what the client
-  looks up (`remote` in `app.js`). The site no longer reads slice 17.
+  looks up (`remote` in `app.js`). The site no longer reads slice 17, which was
+  deleted from both buckets on 2026-12-28.
 - Cost exposure: the function is public; `--max-instances` in `deploy` is the spend bound (gen1
   serves one request per instance). Slices 15-16 are Coldline, so cache-miss floods cost retrieval
   plus 2.5x per-op fees. A kill switch that only revokes `allUsers` invoker on the function (not

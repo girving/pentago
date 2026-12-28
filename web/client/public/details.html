@@ -151,7 +151,7 @@
         <a href="/#0">the first player wins</a>.
         </p><p>
         This site demonstrates the strong solution.  For boards with 15 or fewer stones, the result is read out
-        of a 2.35 terabyte database.  Since the number of positions increases exponentially with the number of
+        of an 873 gigabyte database.  Since the number of positions increases exponentially with the number of
         stones, larger boards are computed from scratch in your browser (using WebAssembly) instead.  A 16 stone board
         takes about 30 seconds on a fast laptop, and up to 80 seconds on a recent phone, less if it is a
         tie, and no time if it is a loss, since we usually know its value beforehand.  Most 17 stone
@@ -228,8 +228,8 @@
         high latency, possibly exacerbated by the asynchronous structure of the communication.
         </p><p>
         The above discussion applies to the full solve required to compute the database, which this website
-        uses to look up perfect play for positions with 15 or fewer stones.  (Positions with 18 stones were
-        later dropped from it, leaving 2.35 TB.)
+        uses to look up perfect play for positions with 15 or fewer stones.  (Positions with 17 and 18
+        stones were later dropped from it, leaving 873 GB.)
         If the site sees a position with 16 or more stones, it instead performs
         a much smaller traversal over all downstream positions, in the browser.  The set of downstream positions is much easier to
         deal with thanks to abstracting away the rotations, as the set of empty spots does not
@@ -254,7 +254,7 @@
 
       <section id="server"><h2>Server setup</h2>
         <p>
-        The 2.35 TB data set, this website, and the backend server are hosted on <a href="https://cloud.google.com">Google Cloud</a>.  Prior to 2020 it used hosting generously donated by <a href="https://rackspace.com">Rackspace</a>.  The data is stored in a Google Cloud Storage bucket, and the backend server uses this data to look up optimal play for positions with 15 or fewer stones.  For positions with 16 or more stones,
+        The 873 GB data set and the backend server are hosted on <a href="https://cloud.google.com">Google Cloud</a>, and this website on <a href="https://www.cloudflare.com">Cloudflare</a>.  Prior to 2020 it used hosting generously donated by <a href="https://rackspace.com">Rackspace</a>.  The data is stored in a Google Cloud Storage bucket, and the backend server uses this data to look up optimal play for positions with 15 or fewer stones.  For positions with 16 or more stones,
         specialized solvers compute the value from scratch; they have been ported to WebAssembly and run in the client.
         </p><p>
         The backend server is

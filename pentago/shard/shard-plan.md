@@ -5,7 +5,8 @@ ML training.
 
 In 2026-11 slice 18 was deleted from the buckets, and `strip` (strip.cc) dropped it from every
 shard in gs://pentago-shards, leaving slices 0–17 (about 58 GB).  A rerun of this plan can't
-regenerate slice 18.
+regenerate slice 18.  In 2026-12 slice 17 was deleted from the buckets too, but the shards keep their slice 17
+samples.
 
 ## Prep
 

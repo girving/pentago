@@ -16,12 +16,12 @@ Descriptions of the various engines are given below.
 
 The easiest interface to the strong solution is the website at
 [perfect-pentago.net](https://perfect-pentago.net), implemented in the `web` directory.  Positions with 15
-or fewer stones are looked up in a 2.35 TB database (all positions with up to 17
+or fewer stones are looked up in an 873 GB database (all positions with up to 16
 stones) using a minimal node.js server (`web/server`).  Positions with 16 or more
 stones are solved from scratch in the client, using engines compiled to WebAssembly:
 cheap provers first for 17 stones, then small-scale backwards engines.
 
-The pentago code is released under a BSD license, and the 2.35 TB data set is
+The pentago code is released under a BSD license, and the 873 GB data set is
 released into the public domain for anyone who wants to tinker around: please contact
 me if you want access to the raw data!
 
@@ -171,7 +171,7 @@ solves 17 stone positions locally, so slice 18 of the database is no longer kept
 
 A stronger codec for the largest slices (`pentago/mid/predict.h`), which codes values as surprises
 relative to a prediction from their neighbors, brought 16 stone positions under 1/2 GB, and the
-website now solves those locally too.
+website now solves those locally too, so slice 17 is no longer kept either.
 
 Together, the database and the midgame engines comprise a strong solution of pentago.
 Go to [perfect-pentago.net](https://perfect-pentago.net) to see the results.
@@ -199,10 +199,11 @@ Email me if you have questions at <irving@naml.us>!
 
 The total computed database size was 3.7 TB, using custom formats accessible using the code.
 [`data/final.txt`](https://github.com/girving/pentago/blob/main/data/final.txt) shows the
-list of files and sizes.  Slice 18 (1.95 TB) was deleted in 2026 once the website solved 17 stone
-positions itself, leaving 2.35 TB.  There are three types of files:
+list of files and sizes.  Slices 18 (1.95 TB) and 17 (1.48 TB) were dropped from the website's
+database in 2026, once the website solved 17 and then 16 stone positions itself, leaving 873 GB.
+There are three types of files:
 
-* `slice-{0...17}.pentago`: Full data for positions with at most 17 stones
+* `slice-{0...16}.pentago`: Full data for positions with at most 16 stones
 * `sparse-{0...36}.pentago`: A sparse subsample of positions with any number of stones
 * `counts-{0...36}.pentago`: Counts of positions that each player wins, at each number of stones
 
