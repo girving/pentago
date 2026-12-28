@@ -28,7 +28,15 @@ const protocol = '1'
 // Object i.  Most lookups wait on R2, so stay near the bucket.
 const stub = (env, i) => env.LOOKUPS.get(env.LOOKUPS.idFromName('lookups-' + i), {locationHint: 'wnam'})
 
+// Only failures made here have messages for visitors.  Others are logged, and shown as internal errors.
 const failure = (status, message) => Object.assign(Error(message), {status})
+
+// Parse an integer from 0 to max, or fail
+function integer(s, max) {
+  if (!/^\d{1,9}$/.test(s) || +s > max)
+    throw failure(400, 'bad internal request')
+  return +s
+}
 
 async function read(env, file, offset, size) {
   const object = await env.BLOCKS.get(file, {range: {offset, length: size}})
@@ -49,24 +57,40 @@ export function lookups(instance) {
       this.env = env
     }
 
-    // Count reads we are about to do, or fail if that is too many for today.  Requests don't interleave
-    // between the get and the put: the runtime holds back others while storage is busy.
+    // Load the count of reads, once
+    async load() {
+      const used = await this.storage.get('used')
+      this.used ??= used || {day: 0, reads: 0}
+    }
+
+    // Count reads we are about to do, or fail if that is too many for today
     async spend(reads) {
-      const day = Math.floor(Date.now() / day_ms)
-      const last = await this.storage.get('used')
-      const used = (last?.day == day ? last.reads : 0) + reads
-      if (used > daily_reads / objects)
+      if (!this.used)
+        await this.load()
+
+      // Nothing here waits, so that simultaneous lookups can't miss each other's reads
+      const day = Math.max(this.used.day, Math.floor(Date.now() / day_ms))  // In case the clock goes back
+      const total = (this.used.day == day ? this.used.reads : 0) + reads
+      if (!(total <= daily_reads / objects))
         throw failure(503, 'the daily limit on lookups has been reached, and resets at midnight UTC')
-      await this.storage.put('used', {day, reads: used})
+      this.used = {day, reads: total}
+
+      await this.storage.put('used', this.used)
     }
 
     // Look up blocks lo to hi-1 of a planned lookup, trying once more if a read fails or returns corrupt data
     async look_up({look_up}, name, lo, hi) {
       for (let attempt = 1;; attempt++) {
-        if (lo < hi)
-          await this.spend(reads_per_block * (hi - lo))
+        let left = reads_per_block * (hi - lo)
+        if (left)
+          await this.spend(left)
+        const counted_read = (...args) => {
+          if (!(left-- > 0))
+            throw Error('more reads than were counted')
+          return read(this.env, ...args)
+        }
         try {
-          return await look_up((...args) => read(this.env, ...args), lo, hi)
+          return await look_up(counted_read, lo, hi)
         } catch (e) {
           console.error('lookup of', name, 'failed on attempt', attempt, e.message)
           if (attempt == 2)
@@ -87,9 +111,9 @@ export function lookups(instance) {
         if (searchParams.has('from') && searchParams.get('protocol') != protocol)
           throw failure(409, 'different version')
         if (searchParams.has('from'))
-          return Response.json(await this.look_up(planned, name, +searchParams.get('from'), count))
+          return Response.json(await this.look_up(planned, name, integer(searchParams.get('from'), count), count))
         const half = count > max_alone ? Math.ceil(count / 2) : count
-        const other = (+searchParams.get('object') + objects / 2) % objects
+        const other = (integer(searchParams.get('object'), objects - 1) + objects / 2) % objects
         const rest = async () => {
           const response = await stub(this.env, other).fetch('https://lookups/' + name + '?from=' + half + '&protocol=' + protocol)
           if (response.status == 409)
@@ -101,7 +125,9 @@ export function lookups(instance) {
         const results = await Promise.all([this.look_up(planned, name, 0, half), half < count ? rest() : []])
         return Response.json(finish(results.flat()))
       } catch (e) {
-        return new Response(e.message, {status: e.status || 500})
+        if (!e.status)
+          console.error('lookup failed:', e.message)
+        return new Response(e.status ? e.message : 'internal error', {status: e.status || 500})
       }
     }
   }
@@ -129,8 +155,8 @@ function backend(usage) {
     }
 
     // The worker runs even for cached lookups, so look in the cache ourselves.  Each board has only one key,
-    // so that queries and leading zeros can't dodge the cache.
-    const key = new URL('/backend/' + board.name, url).href
+    // so that queries, leading zeros, ports, and our other addresses can't dodge the cache.
+    const key = 'https://perfect-pentago.net/backend/' + board.name
     const cached = await caches.default.match(key)
     if (cached)
       return cached
@@ -146,7 +172,8 @@ function backend(usage) {
       status = answer.status
       values = await answer.text()
     } catch (e) {
-      values = e.message
+      console.error('lookup failed:', e.message)
+      values = 'internal error'
     }
     if (status != 200)
       return fail(status, 'lookup failed: ' + values + '\n')

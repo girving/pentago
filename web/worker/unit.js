@@ -41,8 +41,10 @@ function fake_cloudflare(read, change_url = url => url) {
       }}, env))
     return made.get(name)
   }
-  // Pretend that every object has used some reads, and see how many they have used in total on a day
+  // Pretend that every object has used some reads, and see how many they have used in total on a day.  Objects
+  // restart to notice, since they load their count only once.
   const set_used = (day, reads) => {
+    made.clear()
     for (let i = 0; i < objects; i++)
       storage.set('lookups-' + i + ' used', {day, reads})
   }
@@ -52,8 +54,8 @@ function fake_cloudflare(read, change_url = url => url) {
     put: async (key, response) => { stats.cached.set(key, response) }
   }}
   const site = worker('usage')
-  const get = (path, options) => site.fetch(new Request('https://perfect-pentago.net' + path, options), env, ctx)
-  return {get, stats, set_used, total_used}
+  const get = (path, options) => site.fetch(new Request(new URL(path, 'https://perfect-pentago.net'), options), env, ctx)
+  return {get, object, stats, set_used, total_used}
 }
 
 const recorded_read = (file, offset, length) => {
@@ -219,9 +221,10 @@ async function test_backend() {
   // From now on they come from the cache, whatever the spelling
   await Promise.all(stats.pending)
   const {board, values} = recorded.at(-1)
-  for (const path of [board, board + '?x=1', '00' + board]) {
-    assert.deepEqual(await (await get('/backend/' + path)).json(), values)
-    const head = await get('/backend/' + path, {method: 'HEAD'})
+  for (const path of ['/backend/' + board, '/backend/' + board + '?x=1', '/backend/00' + board,
+                      'http://perfect-pentago.net:8080/backend/' + board, 'https://x.workers.dev/backend/' + board]) {
+    assert.deepEqual(await (await get(path)).json(), values)
+    const head = await get(path, {method: 'HEAD'})
     assert.equal(head.status, 200)
     assert.equal(await head.text(), '')
   }
@@ -270,6 +273,41 @@ async function test_budget() {
   assert(31 * daily_reads < 10e6)  // R2's free allowance per month
 }
 
+async function test_simultaneous() {
+  // Lookups at the same time can't together go past the limit, even if storage lets them interleave
+  const {board, reads: {length: n}} = recorded.find(r => r.reads.length <= 12)
+  const {object, stats, set_used, total_used} = fake_cloudflare(recorded_read)
+  const limit = daily_reads / objects
+  const day = today()
+  set_used(day, limit - 3 * n)
+  const responses = await Promise.all(Array.from({length: 10}, () =>
+    object('lookups-0').fetch(new Request('https://lookups/' + board + '?object=0'))))
+  assert.deepEqual(responses.map(r => r.status).sort(), [...Array(3).fill(200), ...Array(7).fill(503)])
+  assert.equal(stats.reads, 3 * n)
+  assert.equal(total_used(day), objects * (limit - 3 * n) + 3 * n)
+
+  // If the clock goes back to yesterday, the count stays
+  set_used(day + 1, limit)
+  assert.equal((await object('lookups-0').fetch(new Request('https://lookups/' + board + '?object=0'))).status, 503)
+  assert.equal(stats.reads, 3 * n)
+}
+
+async function test_parameters() {
+  // Bad parameters between objects are refused without reading, rather than dodging the count
+  const {board, reads: {length: n}} = recorded.find(r => r.reads.length > 12)
+  const {object, stats, total_used} = fake_cloudflare(recorded_read)
+  const get = query => object('lookups-0').fetch(new Request('https://lookups/' + board + '?' + query))
+  for (const bad of ['', 'x', '0.5', '-1', '999', '1e1', 'NaN', ' 1'])
+    for (const query of ['object=' + bad, 'protocol=1&from=' + bad])
+      assert.equal((await get(query)).status, 400, query)
+  assert.equal((await get('')).status, 400)
+  assert.equal(stats.reads, 0)
+  assert.equal(stats.requests, 0)
+  assert.equal((await get('protocol=1&from=0')).status, 200)
+  assert.equal(stats.reads, n)
+  assert.equal(total_used(today()), n)
+}
+
 async function test_versions() {
   // An object that shares a lookup with one of another version does it all itself
   const {board, values, reads} = recorded.find(r => r.reads.length > 12)
@@ -297,7 +335,9 @@ async function test_corrupt() {
         })
         const response = await get('/backend/' + board)
         assert.equal(response.status, always ? 500 : 200)
-        if (!always)
+        if (always)
+          assert.equal(await response.text(), 'lookup failed: internal error\n')
+        else
           assert.deepEqual(await response.json(), values)
         await new Promise(resolve => setTimeout(resolve, 10))  // Let the other object finish, if one failed
         const used = total_used(today())
@@ -377,7 +417,8 @@ async function test_raw() {
 // Run all tests, or those named
 const names = process.argv.slice(3)
 for (const test of [test_moves, test_done, test_str, test_section, test_transform_board, test_descendent_sections,
-                    test_slice_needed, test_backend, test_budget, test_versions, test_corrupt, test_raw]) {
+                    test_slice_needed, test_backend, test_budget, test_simultaneous, test_parameters, test_versions,
+                    test_corrupt, test_raw]) {
   if (names.length && !names.includes(test.name.slice(5)))
     continue
   await test()
