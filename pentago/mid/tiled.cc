@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <atomic>
 #include <thread>
 #endif
 namespace pentago {
@@ -33,8 +34,9 @@ static inline int aload(const int* p) { return __atomic_load_n(p, __ATOMIC_ACQUI
 static inline void astore(int* p, const int v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
 static inline int aadd(int* p, const int v) { return __atomic_fetch_add(p, v, __ATOMIC_ACQ_REL); }
 
-// Block until *p != v (wasm with threads) or spin with yields (native).  A wasm build without the
-// atomics feature has no workers, so it never waits.
+// Block until *p != v, where whoever changes *p then calls wake.  Native threads spin briefly first, but
+// must then sleep: with more threads than cores, spinning takes the time of the threads being waited for.
+// A wasm build without the atomics feature has no workers, so it never waits.
 static inline void wait_while(int* p, const int v) {
 #if defined(__wasm_atomics__)
   while (aload(p) == v)
@@ -42,69 +44,67 @@ static inline void wait_while(int* p, const int v) {
 #elif defined(__wasm__)
   (void)p; (void)v;
 #else
-  for (int spins = 0; aload(p) == v; spins++)
-    if (spins > 100) std::this_thread::yield();
+  for (int spins = 0; spins < 1000; spins++)
+    if (aload(p) != v) return;
+  std::atomic_ref<int>(*p).wait(v, std::memory_order_acquire);
 #endif
 }
 static inline void wake(int* p) {
 #if defined(__wasm_atomics__)
   __builtin_wasm_memory_atomic_notify(p, 0x7fffffff);
-#else
+#elif defined(__wasm__)
   (void)p;
+#else
+  std::atomic_ref<int>(*p).notify_all();
 #endif
 }
 
 struct pool_t {
   int threads = 1;  // Participants including the caller
-  int generation = 0, next = 0, count = 0, done = 0, stop = 0, nworkers = 0;
+  int generation = 0, done = 0, stop = 0, nworkers = 0;
+  uint64_t state = 0;  // (count << 32) | next, together so that a late worker can't mix up two runs
   void (*fn)(void*, int, int) = nullptr;
   void* ctx = nullptr;
 
   // Work items also learn which participant runs them (0 is the caller), for per-thread scratch
   void work(const int me) {
     for (;;) {
-      const int i = aadd(&next, 1);
-      if (i >= count) return;
+      const uint64_t s = __atomic_fetch_add(&state, 1, __ATOMIC_ACQ_REL);
+      const uint32_t i = uint32_t(s), n = s >> 32;
+      if (i >= n) return;
+      // The run we got an item from can't finish without it, so fn and ctx are its own
       fn(ctx, i, me);
+      if (aadd(&done, 1) + 1 == int(n))
+        wake(&done);
     }
   }
 
-  // Run f(ctx, i, participant) for i in [0,n) across all participants, returning when every item is done
+  // Run f(ctx, i, participant) for i in [0,n) across all participants, returning when every item is done.
+  // We wait for items, not workers: one that isn't scheduled in time (more threads than cores, say) holds
+  // nothing up, and finds either no items left or those of a later run.
   void run(const int n, void (*f)(void*, int, int), void* c) {
     if (threads <= 1 || n <= 1) {
       for (int i = 0; i < n; i++) f(c, i, 0);
       return;
     }
-    // Workers read the generation before registering, so once all have registered none can miss the
-    // bump below.  Without this a worker starting late waits for the following generation and this
-    // run never completes, which is what happened on slow CI machines.
-    for (int w; (w = aload(&nworkers)) < threads - 1;)
-      wait_while(&nworkers, w);
     fn = f; ctx = c;
-    astore(&count, n);
-    astore(&next, 0);
     astore(&done, 0);
+    __atomic_store_n(&state, uint64_t(n) << 32, __ATOMIC_RELEASE);
     aadd(&generation, 1);
     wake(&generation);
     work(0);
-    aadd(&done, 1);
-    for (int d; (d = aload(&done)) < threads;)
+    for (int d; (d = aload(&done)) < n;)
       wait_while(&done, d);
   }
 
   // Worker loop: returns only when stop is set
   void worker() {
-    int gen = aload(&generation);  // Before registering, see run()
     const int me = aadd(&nworkers, 1) + 1;
-    wake(&nworkers);
     for (;;) {
-      if (aload(&stop)) return;  // Stop may have preceded the generation we first saw
-      wait_while(&generation, gen);
-      gen = aload(&generation);
+      const int gen = aload(&generation);  // Before looking for work, so that we can't sleep through a run
       if (aload(&stop)) return;
       work(me);
-      aadd(&done, 1);
-      wake(&done);
+      wait_while(&generation, gen);
     }
   }
 };
@@ -1374,6 +1374,7 @@ struct native_workers_t {
   ~native_workers_t() {
     astore(&pool.stop, 1);
     aadd(&pool.generation, 1);
+    wake(&pool.generation);
     for (int i = 0; i < count; i++) threads[i].join();
     delete[] threads;
     pool.threads = 1;
