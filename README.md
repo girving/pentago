@@ -16,12 +16,12 @@ Descriptions of the various engines are given below.
 
 The easiest interface to the strong solution is the website at
 [perfect-pentago.net](https://perfect-pentago.net), implemented in the `web` directory.  Positions with 15
-or fewer stones are looked up in an 873 GB database (all positions with up to 16
-stones) using a minimal node.js server (`web/server`).  Positions with 16 or more
+or fewer stones are looked up in a 645 GB database (all positions with up to 16
+stones) by a Cloudflare worker (`web/worker`).  Positions with 16 or more
 stones are solved from scratch in the client, using engines compiled to WebAssembly:
 cheap provers first for 17 stones, then small-scale backwards engines.
 
-The pentago code is released under a BSD license, and the 873 GB data set is
+The pentago code is released under a BSD license, and the data set is
 released into the public domain for anyone who wants to tinker around: please contact
 me if you want access to the raw data!
 
@@ -34,12 +34,13 @@ in paper form.
 
 ### Dependencies
 
-The code is C++, with node.js for the backend server.  The main dependencies are
+The code is C++, with JavaScript for the website and its backend.  The main dependencies are
 
 * [meson](https://mesonbuild.com): Build system
 * zlib, liblzma, libcurl, and libcrypto: System libraries, found with pkg-config
 * [mpi](http://en.wikipedia.org/wiki/Message_Passing_Interface): OpenMPI, MPICH2, etc.  Optional.
-* [node.js >= 20](http://nodejs.org): Asynchronous javascript framework
+* [node.js >= 20](https://nodejs.org): To build and test the website
+* [wrangler](https://developers.cloudflare.com/workers/wrangler): To deploy the website.  Optional.
 
 Meson downloads a few extra dependencies the first time it runs, at the versions pinned in
 `subprojects/*.wrap`.  After that builds work offline.
@@ -57,29 +58,22 @@ On Ubuntu:
 
 Then build and test:
 
-    # Build and test C++ and the web client
+    # Build and test C++, the web client, and its backend
     ./setup                       # Configure build/{debug,release}
     meson compile -C build/release
     meson test -C build/release
 
-    # Build and test node.js server
-    cd web/server
-    make test-all
-
-    # Serve the frontend webpage locally
+    # Serve the frontend webpage locally, without the backend
     cd web/client
     ./serve
 
 ### Website
 
-The website [perfect-pentago.net](https://perfect-pentago.net) is a static frontend on Cloudflare that
-talks to a node.js Google Cloud Function.  To test and deploy the server:
-
-    cd web/server
-    make test-all
-    ./deploy
-
-To deploy the client:
+The website [perfect-pentago.net](https://perfect-pentago.net) runs entirely on Cloudflare: static
+files, plus a worker that looks up positions with 15 or fewer stones in block files
+([format](pentago/blocks/format.md)) in Cloudflare's R2 storage.  Everything stays within the free plan's daily
+limits except storage, so heavy use makes lookups fail for the rest of the day rather than cost more.  To
+deploy both parts:
 
     cd web/client
     wrangler login  # The first time
@@ -189,7 +183,9 @@ The code is organized into the following directories:
 * `pentago/high`: High level interface used in the website backend
 * `pentago/mid`: "Midgame" backward solvers used to complete the strong solution for 17 or more stone boards
 * `pentago/cascade`: Cheap provers tried before the midgame solver
-* `web/server`: <a href="https://nodejs.org">node.js</a> lookup server for access to the database
+* `pentago/blocks`: Compressed block files that the website looks positions up in, and their codec
+* `web/worker`: Cloudflare worker that looks positions up in the database
+* `web/server`: The previous <a href="https://nodejs.org">node.js</a> lookup server, which shares code with the worker
 * `web/client`: JavaScript + <a href="https://webassembly.org">wasm</a> client
 
 Most files have summarizing comments at the top, but otherwise documentation is scant.
@@ -199,8 +195,10 @@ Email me if you have questions at <irving@naml.us>!
 
 The total computed database size was 3.7 TB, using custom formats accessible using the code.
 [`data/final.txt`](https://github.com/girving/pentago/blob/main/data/final.txt) shows the
-list of files and sizes.  Slices 18 (1.95 TB) and 17 (1.48 TB) were dropped from the website's
-database in 2026, once the website solved 17 and then 16 stone positions itself, leaving 873 GB.
+list of files and sizes.  Slices 18 (1.95 TB) and 17 (1.48 TB) were dropped
+in 2026, once the website solved 17 and then 16 stone positions itself, leaving 873 GB.  The website uses a
+copy of the remaining slices in a [new format](pentago/blocks/format.md), which is smaller (645 GB) and
+much faster to look single positions up in.
 There are three types of files:
 
 * `slice-{0...16}.pentago`: Full data for positions with at most 16 stones

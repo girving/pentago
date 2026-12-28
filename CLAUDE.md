@@ -190,8 +190,8 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
   backward sweep (outer `s0` loop in `midsolve_loop` is embarrassingly parallel per slice; Web
   Workers or a WebGPU port of the existing Metal kernel). Since 2026-11 the client solves 17 stone
   boards itself (cascade first, then the threaded tiled solver), and since
-  2026-12 16 stone boards too (tiled solver), so the server reads only slices up to 16. Slice 18 is
-  deleted from both buckets (pentago-us-central1 and pentago-archive).
+  2026-12 16 stone boards too (tiled solver), so the backend reads only slices up to 16. Slices 17 and 18
+  are deleted everywhere.
 
 ## Lookup worker (web/worker)
 
@@ -201,8 +201,7 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
 - **Costs are bounded by design, so keep them so**: the free plan stops at 100,000 requests a day, and every
   R2 read is first counted by one of 16 `Lookups` Durable Objects, which allow 300,000 a day in total to stay
   within R2's 10 million free reads a month. Past that, uncached lookups get a 503 until midnight UTC.
-  Retries count too.
-  Durable Objects also stop, rather than cost money, past the free plan's 13,000 GB-s a day.
+  Retries count too. Durable Objects also stop, rather than cost money, past the free plan's 13,000 GB-s a day.
 - There are 16 objects because each does only about 6 R2 reads at a time: with one, 25 lookups at once took 32 s
   each. An object does the whole lookup, because the free plan gives a worker only 10 ms of CPU per request
   (waiting is free) but a Durable Object 30 s. They are placed near the bucket (western North America): from
@@ -227,12 +226,16 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
 
 ## Web server (web/server)
 
-- Replaced by `web/worker` for the site, and kept until old clients are gone: visitors with old DNS data
-  still reach it through the Firebase site. It is the 1st gen function `pentago` in project `naml-148801`, at
-  `cloudfunctions.net/pentago/<board>`; `board_name` in `index.js` strips Firebase's `/backend` prefix.
+- Replaced by `web/worker`, which nothing on the site bypasses any more: the old Firebase copy, which visitors with
+  old DNS data still reach, redirects `/backend` to the worker's `workers.dev` address. To be turned off. It is the
+  1st gen function `pentago` in project `naml-148801`, at `cloudfunctions.net/pentago/<board>`; `board_name` in
+  `index.js` strips the `/backend` prefix that Firebase used to send.
 - **Zero npm dependencies, by design.** Auth (`auth.js`), HTTP (`request.js`), logging (`log.js`), the
   LRU cache (`lru.js`), and xz decoding (`xz.js` + meson-built `xz.wasm`) are all small in-repo modules.
   Don't add packages; extend these instead. `package.json` stays because Cloud Functions requires it.
+- The original format's slices 0-16 (873 GB) are in two Google buckets with identical contents,
+  `pentago-us-central1`, which this server and `convert` read, and `pentago-archive` (Archive class: about $44 to
+  read it all back).
 - `make test` runs the offline suite, `make test-all` adds lookups against the real bucket (needs
   `gcloud auth application-default login`). Both build `xz.wasm` via meson first.
 - `./deploy` needs a gcloud project: set `CLOUDSDK_CORE_PROJECT` to the project of the service account

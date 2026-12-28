@@ -40,20 +40,16 @@
         ]
       }
     ],
-    "rewrites": [
+    "redirects": [
       {
         "source": "/backend",
-        "function": {
-          "functionId": "pentago",
-          "region": "us-central1"
-        }
+        "destination": "https://perfect-pentago.girving.workers.dev/backend",
+        "type": 302
       },
       {
-        "source": "/backend/**",
-        "function": {
-          "functionId": "pentago",
-          "region": "us-central1"
-        }
+        "source": "/backend/:board",
+        "destination": "https://perfect-pentago.girving.workers.dev/backend/:board",
+        "type": 302
       }
     ]
   }
