@@ -86,16 +86,6 @@ async function test_rotator_paths() {
 // ./serve, and stages every file the client loads by name
 async function test_site() {
   const isolation = {'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp'}
-  const config = JSON.parse(readFileSync('../firebase.json', 'utf8'))
-  const headers = {}
-  for (const h of config.hosting.headers.find(h => h.source == '**').headers)
-    headers[h.key] = h.value
-  assert.deepEqual(headers, isolation)
-  // Scripts and wasm are loaded under ?v=<hash of all of them> (see meson.build), so they can be cached
-  // for a year; pages keep the default short cache, and a reload fetches the latest
-  const long = config.hosting.headers.find(h => h.headers.some(k => /max-age=31536000/.test(k.value)))
-  assert.equal(long.source, '**/*.@(js|wasm)')
-  assert(!config.hosting.headers.some(h => /html|\{\//.test(h.source)), 'pages must keep a short cache')
   const serve = readFileSync('../serve', 'utf8')
   for (const [k, v] of Object.entries(isolation))
     assert(serve.includes(`"${k}", "${v}"`), k)
@@ -115,7 +105,9 @@ async function test_site() {
   assert(urls.length > 9)
   for (const [, url] of urls)
     assert(/^\/(?!\/)/.test(url), '404.html has a relative url: ' + url)
-  // Cloudflare sends the same isolation and cache headers, and the HSTS that Firebase adds by itself
+  // Every response is isolated and HTTPS only.  Scripts and wasm are loaded under ?v=<hash of all of
+  // them> (see meson.build), so they can be cached for a year; pages keep the default short cache, and a
+  // reload fetches the latest
   const rules = {}
   let rule
   for (const line of readFileSync('../public/_headers', 'utf8').split('\n').filter(l => l && l[0] != '#'))

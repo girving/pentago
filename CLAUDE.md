@@ -253,9 +253,8 @@ wasm, build `mid.wasm` without `--strip-all` (so it keeps function names) and ru
 - DNS is at Cloudflare; the registrar is Squarespace. Set in the dashboard, not in `wrangler.jsonc`: Always
   Use HTTPS, the redirect from `www`, and Web Analytics off (it injects a script into pages by default, but
   only for browser-like requests, so plain curl doesn't show it).
-- `firebase.json` describes the old Firebase site (`perfect-pentago` in project `naml-148801`), which
-  visitors with old DNS data still reach until it is turned off. It redirects `/backend` to the worker's
-  `workers.dev` address. The project's default site `naml-148801` is unrelated: never deploy to it.
+- The old Firebase site (`perfect-pentago` in project `naml-148801`) was turned off on 2026-12-30.
+- DNSSEC is on, so before ever changing nameservers, remove the DS record at Squarespace and wait a day.
 - One wasm module, `mid.wasm`, built with shared memory and atomics: it serves the cascade, dense
   midsolve, and tiled solver, single threaded solves included (no slower than a plain build).
 - Threads need cross-origin isolation: COOP `same-origin` and COEP `require-corp` in `public/_headers`

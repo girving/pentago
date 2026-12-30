@@ -1,6 +1,5 @@
-# Response headers for static files on Cloudflare (firebase.json is the Firebase equivalent).
-# Cross-origin isolation, which the threaded solver needs, and HTTPS only for a year, which Firebase
-# sends by itself
+# Response headers for static files on Cloudflare.
+# Cross-origin isolation, which the threaded solver needs, and HTTPS only for a year
 /*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp

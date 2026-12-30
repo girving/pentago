@@ -13,6 +13,6 @@ mkdir "$stage/public"
 cp $build/web/client/{index.html,counts.svg,favicon.svg,mid.wasm,app.js,mid_worker.js,mid_helper.js} \
    "$stage/public/"
 cp public/details.html public/404.html public/_headers "$stage/public/"
-cp firebase.json .firebaserc wrangler.jsonc $build/web/worker/edge.js $build/pentago/blocks/blocks.wasm \
+cp wrangler.jsonc $build/web/worker/edge.js $build/pentago/blocks/blocks.wasm \
    ../worker/usage.txt "$stage/"
 echo "$stage"
